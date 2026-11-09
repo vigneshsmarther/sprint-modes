@@ -57,9 +57,12 @@ One B sprint open at a time. Split a big sprint with a letter (`B7a`, `B7b`); ne
 | [B12a-1](../sprints/B12a-1-takeaway-menu-loading.md) | Takeaway menu and its loading state (split of B12a: 4 screens exceed the 3-layout limit) | 15, 15d | Haiku 5.5 high (claude2) | Closed |
 | [B12a-2](../sprints/B12a-2-takeaway-item-sheet-clear-cart-dialog.md) | Item sheet and clear-cart dialog (split of B12a) | 15b, 15c | Muse Spark 1.3 xhigh (autopixel) | Closed |
 | [B12b-1](../sprints/B12b-1-cart-screen-16-cart-on-sample-data.md) | Cart (compact `.cline` stepper row, handoff §6; split of B12b: one screen per sprint, user decision 2026-11-09) | 16 | GPT 6 Luna high (autopixel) | Closed |
-| B12b-2 | Empty cart (split of B12b) | 16b | Pick at plan (demo 80%) | Planned |
-| B12b-3 | Long cart (split of B12b) | 16c | Pick at plan (demo 80%) | Planned |
-| B12c | Checkout & order sent | 17, 17b, 17c, 18 | Pick at plan (demo 80%) | Planned |
+| [B12b-2](../sprints/B12b-2-empty-cart-screen-16b-cart-empty-on-samp.md) | Empty cart (split of B12b) | 16b | Haiku 5.5 high claude2 (autopixel) | Closed |
+| [B12b-3](../sprints/B12b-3-long-cart-screen-16c-cart-long-on-sample.md) | Long cart (split of B12b) | 16c | Haiku 5.5 high claude2 (autopixel) | Closed |
+| B12c-1 | Checkout (split of B12c: one screen per sprint, user decision 2026-11-09) | 17 | Pick at plan (demo 80%) | Planned |
+| B12c-2 | Checkout: item unavailable (split of B12c) | 17b | Pick at plan (demo 80%) | Planned |
+| B12c-3 | Checkout: no pickup slots (split of B12c) | 17c | Pick at plan (demo 80%) | Planned |
+| B12c-4 | Order placed (split of B12c) | 18 | Pick at plan (demo 80%) | Planned |
 | B13a | Order detail 1 (Placed, Preparing, Ready, Collected) | 21, 21b, 21c, 21d | Pick at plan (demo 80%) | Planned |
 | B13b | Order detail 2 (Cancelled, cancel confirm, Not answered, Rejected) | 21e, 21f, 21g, 21h | Pick at plan (demo 80%) | Planned |
 | B14a | Reviews & write review | 12, 12b, 23, 23b | Pick at plan (demo 80%) | Planned |

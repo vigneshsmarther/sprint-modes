@@ -85,6 +85,8 @@ WORKERS = {
     "haiku2": {"kind": "claude", "model": "haiku", "effort": "high", "account": ACCOUNT2},
     # /autosprint (2026-10-26): Sonnet low builds on the $20 account; Sonnet low on $200 is the fallback
     "sonnet2low": {"kind": "claude", "model": "sonnet", "effort": "low", "account": ACCOUNT2},
+    # /autopixel builder (user decision 2026-11-10; was Haiku 5.5 high `haiku2`)
+    "sonnet2high": {"kind": "claude", "model": "sonnet", "effort": "high", "account": ACCOUNT2},
     "sonnetlow": {"kind": "claude", "model": "sonnet", "effort": "low", "account": None},
     # /autosprint trial (user decision 2026-10-27): Haiku medium builds on the $20 account from W9b
     "haiku2med": {"kind": "claude", "model": "haiku", "effort": "medium", "account": ACCOUNT2},

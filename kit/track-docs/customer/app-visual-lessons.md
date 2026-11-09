@@ -77,3 +77,5 @@ One row per sprint, from `review/<sprint>/review-summary.md` ("First pass"). If 
 | B12a-1 | 2/2 FAIL | 15, 15d | Haiku 5.5 high (manual trial; 12 px app bar title indent on both) |
 | B12a-2 | 1/2 FAIL | 15b, 15c | Muse Spark 1.3 Contributor xhigh |
 | B12b-1 | 1/1 FAIL | 16 | GPT 6 Luna high (Deep AI Code) |
+| B12b-2 | 0/1 FAIL | 16b | Haiku 5.5 high (claude2) |
+| B12b-3 | 0/1 FAIL | 16c | Haiku 5.5 high (claude2) |

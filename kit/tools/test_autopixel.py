@@ -20,7 +20,7 @@ EXPECTED = {
     1: ("Sonnet 5.5", "medium"),
     2: ("Beam Free", "max"),
     3: ("Sonnet 5.5", "medium"),
-    4: ("Haiku 5.5", "high"),
+    4: ("Sonnet 5.5", "high"),
     5: ("Opus 5.5", "high"),
     6: ("Haiku 5.5", "high"),
     7: ("Opus 5.5", "high"),
@@ -45,7 +45,7 @@ Static screens.
 - ACs: AC-B12a-2.1
 
 ### T2 — Goldens
-- Files: `customer_app/test/screens/takeaway_sheet_golden_test.dart`
+- Files: `customer_app/test/screens/takeaway_sheet_golden_test.dart`, `customer_app/test/goldens/15b-item-sheet.png`
 - Test file: `customer_app/test/screens/takeaway_sheet_golden_test.dart`
 - VERIFY: `flutter test --no-pub --tags golden customer_app/test/screens/takeaway_sheet_golden_test.dart`
 - Commit: `B12a-2: goldens (CA-10)`
@@ -83,7 +83,7 @@ class SkillTable(unittest.TestCase):
         import sprint_runner as sr
         self.assertEqual(ap.SPEC_MODEL, "opencode-go/beam-free#max")
         self.assertEqual((ap.PLAN_MODEL, ap.PLAN_EFFORT), ("sonnet", "medium"))
-        self.assertEqual(sr.WORKERS[ap.BUILD_WORKER], {"kind": "claude", "model": "haiku", "effort": "high", "account": sr.ACCOUNT2})
+        self.assertEqual(sr.WORKERS[ap.BUILD_WORKER], {"kind": "claude", "model": "sonnet", "effort": "high", "account": sr.ACCOUNT2})
         self.assertEqual((pr.REVIEW_MODEL, pr.REVIEW_EFFORT), ("opus", "high"))
         self.assertEqual(pr.FIX_MODEL, "claude2:haiku#high")
         self.assertEqual((ap.INSPECT_MODEL, ap.INSPECT_EFFORT), ("opus", "high"))
@@ -123,6 +123,17 @@ class TrackFixture(unittest.TestCase):
 
 
 class StepOne(TrackFixture):
+    def test_preflight_asks_for_a_split_over_three_screens(self):
+        p = self.track / "docs" / "plan" / "progress-customer.md"
+        p.write_text(PROGRESS.replace("| 15b, 15c |", "| 15b, 15c, 15, 16 |"), encoding="utf-8")
+        problems = ap.preflight("B12a-2")
+        self.assertTrue(any("has 4 screens" in x and "split" in x for x in problems), problems)
+        p.write_text(PROGRESS, encoding="utf-8")
+        self.assertFalse(any("screens" in x for x in ap.preflight("B12a-2")))
+
+    def test_brief_forbids_widening_a_tolerance(self):
+        self.assertIn("never wider than the AC or spec value", Path(ap.__file__).read_text(encoding="utf-8"))
+
     def test_ids(self):
         self.assertEqual(ap.track_of("B12a-1")["app"], "customer_app")
         self.assertEqual(ap.track_of("C16")["app"], "restaurant_app")
@@ -157,7 +168,7 @@ class PlanAndBuild(TrackFixture):
         sf = self.track / "docs" / "sprints" / "B12a-2-item-sheet-clear-cart.md"
         self.assertIn("## 1. Plan", sf.read_text(encoding="utf-8"))
         data = json.loads((self.rd() / "build" / "runner-plan.json").read_text(encoding="utf-8"))
-        self.assertEqual(data["worker"], "haiku2")
+        self.assertEqual(data["worker"], "sonnet2high")
         self.assertEqual(data["tasks"][1]["verify"],
                          "flutter test --no-pub --tags golden test/screens/takeaway_sheet_golden_test.dart")
         self.assertIn("customer_app/lib/features/takeaway/**", data["tasks"][0]["allowed"])
@@ -176,6 +187,9 @@ class PlanAndBuild(TrackFixture):
         (self.rd() / "plan.md").write_text(PLAN, encoding="utf-8")
         md = self.rd() / "build" / "B12a-2-runner.md"
         md.parent.mkdir(parents=True)
+        test = self.track / "customer_app" / "test" / "features" / "takeaway" / "item_sheet_test.dart"
+        test.parent.mkdir(parents=True)
+        test.write_text("testWidgets('AC-B12a-2.1 title', ...);\n", encoding="utf-8")
         done = subprocess.CompletedProcess([], 0, "", "")
         for line, stops in (("- FAIL: `flutter test --no-pub test/features/cart`\n  x", True),
                             ("- pass: `flutter analyze`\n  ok", False)):
@@ -188,6 +202,40 @@ class PlanAndBuild(TrackFixture):
                                      "build: after-build check failed: flutter test --no-pub test/features/cart")
                 else:
                     self.assertIn("build done", ap.build("B12a-2"))
+
+    def test_expand_acs(self):
+        self.assertEqual(ap.expand_acs("AC-16C.1 to AC-16C.3, AC-16C.7"), ["AC-16C.1", "AC-16C.2", "AC-16C.3", "AC-16C.7"])
+        self.assertEqual(ap.expand_acs("AC-B12a-2.1–AC-B12a-2.2"), ["AC-B12a-2.1", "AC-B12a-2.2"])
+        self.assertEqual(ap.expand_acs("AC-16C.14 to .15"), ["AC-16C.14", "AC-16C.15"])
+        self.assertEqual(ap.parse_plan(PLAN)[0]["test_file"], "customer_app/test/features/takeaway/item_sheet_test.dart")
+        self.assertEqual(ap.parse_plan(PLAN)[1]["acs"], [])  # the golden task has no ACs line
+
+    def test_ac_coverage_stops_the_build_for_an_untested_ac(self):
+        (self.rd() / "spec").mkdir(parents=True)
+        (self.rd() / "spec" / "15b-item-sheet.md").write_text("SPEC 15b\n", encoding="utf-8")
+        (self.rd() / "plan.md").write_text(PLAN.replace("- ACs: AC-B12a-2.1", "- ACs: AC-16C.1 to AC-16C.3"),
+                                           encoding="utf-8")
+        md = self.rd() / "build" / "B12a-2-runner.md"
+        md.parent.mkdir(parents=True)
+        test = self.track / "customer_app" / "test" / "features" / "takeaway" / "item_sheet_test.dart"
+        test.parent.mkdir(parents=True)
+        done = subprocess.CompletedProcess([], 0, "", "")
+        for named, missing in (("AC-16C.1 AC-16C.10", "AC-16C.2, AC-16C.3"), ("AC-16C.1 AC-16C.2 AC-16C.3", None)):
+            test.write_text(f"// {named}\n", encoding="utf-8")
+            md.write_text("# runner\n## After-build checks\n- pass: `flutter analyze`\n", encoding="utf-8")
+            with mock.patch.object(ap, "stream", return_value=done):
+                if missing:
+                    with self.assertRaises(ap.Stop) as cm:
+                        ap.build("B12a-2")
+                    self.assertTrue(str(cm.exception).startswith("ac coverage: T1"), str(cm.exception))
+                    self.assertIn(f"- FAIL: ac coverage T1: {missing}\n", md.read_text(encoding="utf-8"))
+                else:
+                    self.assertIn("build done", ap.build("B12a-2"))
+        with mock.patch.object(ap, "build", side_effect=ap.Stop("ac coverage: T1")), \
+                mock.patch.object(ap, "sprint_branch", return_value="sprint/B12a-2-x"), \
+                mock.patch.object(ap, "say"), self.assertRaises(ap.Stop) as cm:
+            ap.run("B12a-2", "build", drafting=False)
+        self.assertTrue(str(cm.exception).endswith("run B12a-2 --from build"), str(cm.exception))
 
     def test_plan_icon_not_in_the_design_stops_but_a_missing_svg_does_not(self):
         self.rd().mkdir(parents=True)
@@ -206,6 +254,37 @@ class PlanAndBuild(TrackFixture):
         prompt = ap.plan_prompt("B12a-2", ["15b-item-sheet"], ap.track_of("B12a-2"), "out.md")
         self.assertIn("parent-scoped override", prompt)
         self.assertIn("<use href>", prompt)
+        self.assertIn("`customer_app/test/goldens/<NN-name>.png`", prompt)  # B12b-2
+        self.assertIn("Open items as a Track A request", prompt)
+        self.assertIn("names everything its `ACs:` line covers", prompt)  # B12b-3
+
+    def test_golden_task_must_name_each_screen_png(self):
+        self.rd().mkdir(parents=True)
+        out = self.rd() / "plan.md"
+        out.write_text(PLAN.replace(", `customer_app/test/goldens/15b-item-sheet.png`", ""), encoding="utf-8")
+        with self.assertRaises(ap.Stop) as cm:
+            ap.plan_problems(out, "customer_app", ["15b-item-sheet"])
+        self.assertIn("do not name customer_app/test/goldens/15b-item-sheet.png", str(cm.exception))
+        out.write_text(PLAN, encoding="utf-8")
+        self.assertEqual(len(ap.plan_problems(out, "customer_app", ["15b-item-sheet"])), 2)
+
+    def test_spec_logs_each_try_and_a_reused_draft(self):
+        out = self.rd() / "spec" / "15b-item-sheet.md"
+        calls = []
+
+        def fake(sid, step, *a):
+            calls.append(step)
+            ap.record(sid, step, "beam")
+            if len(calls) == 2:
+                out.write_text("x" * 300, encoding="utf-8")
+            return {}, False
+        with mock.patch.object(ap, "opencode_call", side_effect=fake):
+            ap.spec("B12a-2", ["15b-item-sheet"])
+        self.assertEqual(calls, ["spec 15b-item-sheet try 1", "spec 15b-item-sheet try 2 (no spec file after try 1)"])
+        with mock.patch.object(ap, "opencode_call") as call:
+            ap.spec("B12a-2", ["15b-item-sheet"])
+            call.assert_not_called()
+        self.assertIn("spec 15b-item-sheet: reused draft", (self.rd() / "models.txt").read_text(encoding="utf-8"))
 
     def test_suite_excerpt_names_failing_tests_first(self):
         import pixel_review as pr
@@ -265,7 +344,7 @@ class GateAndClose(TrackFixture):
         self.assertIn("Driver repair (Opus): not run", sf)
         progress = (self.track / "docs" / "plan" / "progress-customer.md").read_text(encoding="utf-8")
         self.assertIn("| [B12a-2](../sprints/B12a-2-item-sheet-clear-cart.md) |", progress)
-        self.assertIn("| Haiku 5.5 high claude2 (autopixel) | Closed |", progress)
+        self.assertIn("| Sonnet 5.5 high claude2 (autopixel) | Closed |", progress)
         self.assertIn("| B12a-2 | 8 | 7 |", (self.track / "docs" / "sprints" / "autopixel-ratings.md").read_text(encoding="utf-8"))
         self.assertEqual(ap.next_sprint("B")[0], "B12b")
 
@@ -326,6 +405,23 @@ class Repair(TrackFixture):
         self.assertEqual(len(ap.driver_fixes(INSPECT)), 2)
         self.assertEqual(ap.driver_fixes("## Driver fixes\n- none\n"), [])
 
+    def test_skill_md_new_is_installed_by_the_driver(self):
+        skill = self.main / ".claude" / "skills" / "autopixel" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("---\nname: autopixel\n---\nold\n", encoding="utf-8")
+        git(self.main, "add", "-A")
+        git(self.main, "commit", "-qm", "skill")
+        new = "---\nname: autopixel\n---\n" + "new line with enough text to pass the size floor\n" * 30
+
+        def call(sprint_id, step, prompt, cwd, *a):
+            self.assertIn("SKILL.md.new", prompt)
+            (Path(cwd) / "review" / sprint_id / "SKILL.md.new").write_text(new, encoding="utf-8")
+            return {"result": "APPLIED 1"}, False
+        with mock.patch.object(ap, "claude_call", side_effect=call):
+            msg = ap.repair("B12a-2")
+        self.assertIn("merged", msg)
+        self.assertEqual(skill.read_text(encoding="utf-8"), new)
+
     def test_good_fix_merges_into_main(self):
         with self.fake("tools/autopixel.py", "x = 2\n"):
             msg = ap.repair("B12a-2")
@@ -380,7 +476,7 @@ class RunLines(TrackFixture):
             ap.run("B12a-2")
         text = out.getvalue()
         self.assertRegex(text, r"\d\d:\d\d B12a-2 spec \| Beam Free max \(OpenCode\) \.\.\.")
-        self.assertRegex(text, r"\d\d:\d\d B12a-2 build \| Haiku 5.5 high \(claude2\)")
+        self.assertRegex(text, r"\d\d:\d\d B12a-2 build \| Sonnet 5.5 high \(claude2\)")
         self.assertRegex(text, r"B12a-2 plan \| \d+ min \| plan ok")
         self.assertIn("B12a-2 repair | Opus 5.5 high (claude) ...", text)
         self.assertIn("B12a-2 gate | Opus verdicts | PASS", text)
@@ -508,6 +604,29 @@ class Draft(TrackFixture):
         with mock.patch.object(ap, "claude_call", side_effect=replan) as call:
             self.assertEqual(ap.plan("B12a-2", ["15b-item-sheet"]), "plan: 2 tasks")
             call.assert_called_once()
+        models = (self.rd() / "models.txt").read_text(encoding="utf-8")
+        self.assertIn(" plan: draft reused\n", models)  # B12b-3
+        self.assertIn(" plan: draft rejected: plan: the last task is not the golden-test task\n", models)
+
+    def test_draft_with_four_tasks_logs_the_rejected_rule(self):
+        self.rd().mkdir(parents=True)
+        four = PLAN.replace("### T2", "### T2 — a\n\n### T3 — b\n\n### T4")
+        (self.rd() / "plan.md").write_text(four, encoding="utf-8")
+        with mock.patch.object(ap, "claude_call", side_effect=ap.Stop("stop here")):
+            with self.assertRaises(ap.Stop):
+                ap.plan("B12a-2", ["15b-item-sheet"])
+        self.assertIn("plan: draft rejected: plan has 4 tasks: need 1 to 3",
+                      (self.rd() / "models.txt").read_text(encoding="utf-8"))
+
+    def test_draft_thread_tags_its_model_calls(self):
+        def fake(sid, screens):
+            ap.record(sid, "plan", "claude sonnet medium")
+        with mock.patch.object(ap, "spec"), mock.patch.object(ap, "plan", side_effect=fake):
+            ap.draft("B12a-2")
+        ap.record("B12b", "plan", "claude sonnet medium")  # the run itself: no tag
+        lines = (self.rd("B12b") / "models.txt").read_text(encoding="utf-8").splitlines()
+        self.assertTrue(lines[0].endswith(" plan (draft): claude sonnet medium"), lines[0])
+        self.assertTrue(lines[1].endswith(" plan: claude sonnet medium"), lines[1])
 
     def test_run_drafts_in_the_background_unless_disabled(self):
         import contextlib

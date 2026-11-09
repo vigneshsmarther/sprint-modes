@@ -4,7 +4,7 @@ Models (user decision 2026-11-09; .claude/skills/autopixel/SKILL.md):
   1 find, sync     no model                                   next, sync, preflight
   2 spec           Beam Free max (OpenCode, cc-worker)        spec
   3 plan           Sonnet 5.5 medium (claude2, $20)           plan
-  4 build          Haiku 5.5 high (runner, claude2 $20)       build
+  4 build          Sonnet 5.5 high (runner, claude2 $20)      build
   5 check          Opus 5.5 high (claude, $200)               check (tools/pixel_review.py)
   6 fix            Haiku 5.5 high (claude -p, claude2 $20)    inside check
   7 approve        no model (Opus verdicts + suite)           gate, baseline
@@ -43,7 +43,8 @@ TRACKS = {
 }
 SPEC_MODEL = "opencode-go/beam-free#max"
 PLAN_MODEL, PLAN_EFFORT = "sonnet", "medium"     # claude2 ($20)
-BUILD_WORKER = "haiku2"                          # sprint_runner WORKERS: Haiku 5.5 high, claude2 (2026-11-10; was GPT 6 Luna)
+BUILD_WORKER = "sonnet2high"                     # sprint_runner WORKERS: Sonnet 5.5 high, claude2 (2026-11-10; was Haiku, Luna)
+MAX_SCREENS = 3  # plan size: at most 3 layouts per sprint; preflight asks for a split before any model call (B12c)
 INSPECT_MODEL, INSPECT_EFFORT = "opus", "high"   # claude ($200)
 SPEC_MIN, PLAN_MIN, INSPECT_MIN, REPAIR_MIN = 20, 30, 15, 25
 # repair (user decision 2026-11-09): Opus may change only these files; sprint_runner.py and fix_finish.py are
@@ -79,9 +80,12 @@ def rundir(sprint_id):
     return d
 
 
+_thread = threading.local()  # .tag = " (draft)" in the draft thread (B12b-3: tell its calls from the run's)
+
+
 def record(sprint_id, step, model):
     with (rundir(sprint_id) / "models.txt").open("a", encoding="utf-8") as f:
-        f.write(f"{date.today().isoformat()} {step}: {model}\n")
+        f.write(f"{date.today().isoformat()} {step}{getattr(_thread, 'tag', '')}: {model}\n")
 
 
 def runner():
@@ -218,6 +222,10 @@ def preflight(sprint_id):
     row = next((r for r in progress_rows(t) if r["id"] == sprint_id), None)
     if not row or row["status"] != "Planned":
         problems.append(f"{sprint_id} is not a Planned row in {t['progress']}")
+    elif len(re.findall(r"\b\d+[a-z]?\b", row["screens"])) > MAX_SCREENS:  # before any spec or plan call
+        problems.append(f"{sprint_id} has {len(re.findall(r'[0-9]+[a-z]?', row['screens']))} screens "
+                        f"({row['screens']}); the limit is {MAX_SCREENS}: split the row in {t['progress']} "
+                        f"(e.g. {sprint_id}-1, {sprint_id}-2)")
     for name in ("autopixel.py", "pixel_review.py", "sprint_runner.py", "review_shots.py", "fix_finish.py"):
         a, b = REPO / "tools" / name, t["folder"] / "tools" / name
         if not b.exists() or a.read_bytes().replace(b"\r\n", b"\n") != b.read_bytes().replace(b"\r\n", b"\n"):
@@ -284,10 +292,13 @@ def spec(sprint_id, screens):
     for name in screens:
         out = out_dir / f"{name}.md"
         if out.exists() and out.stat().st_size > 200:
+            record(sprint_id, f"spec {name}", "reused draft")  # B12b-2: tell a reuse from a new call in models.txt
             continue  # reuse: a split sprint (B12a-2) may share specs
         for attempt in (1, 2):
-            info, timed_out = opencode_call(sprint_id, f"spec {name}", SPEC_MODEL, spec_prompt(design, name, out.as_posix()),
-                                            t["folder"], out_dir / f"{name}.log", SPEC_MIN)
+            why = f" ({'timed out' if timed_out else 'no spec file'} after try 1)" if attempt == 2 else ""
+            info, timed_out = opencode_call(sprint_id, f"spec {name} try {attempt}{why}", SPEC_MODEL,
+                                            spec_prompt(design, name, out.as_posix()), t["folder"],
+                                            out_dir / f"{name}.log", SPEC_MIN)
             if out.exists() and out.stat().st_size > 200:
                 break
         else:
@@ -310,10 +321,17 @@ def plan_prompt(sprint_id, screens, t, out):
             "### T1 — <title>\n- Files: `<path>`, `<path>`\n- Test file: `<path>`\n"
             f"- VERIFY: `flutter test --no-pub <path relative to {t['app']}/>`\n- Commit: `{sprint_id}: <message>`\n"
             "- ACs: AC-<id>.1 to AC-<id>.N\n"
+            # B12b-3: T1 'data and item count' carried AC-16C.1 to .15 and the worker tested only .1-.2
+            "A task's title names everything its `ACs:` line covers; ACs that only re-check built layout say so in "
+            "the title (e.g. `T1 — Long cart data, item count and layout re-check`). Its test file names each of "
+            "those AC ids (the driver checks). "
             "Rules: at most 3 layouts per sprint (a scrolling screen counts as 2; loading/empty states add no layout but "
             "a state that rebuilds a whole screen is its own task). Paths start with the app folder. Each test file stays "
             "under 250 lines (split up front). The LAST task writes test/screens/<feature>_golden_test.dart with "
             "@Tags(['golden']) and one expectScreenGolden(tester, '<NN-name>') per screen, named after the design file. "
+            f"The golden task's Files list each `{t['app']}/test/goldens/<NN-name>.png` it writes. "
+            "An AC may require only a state or option the shared widget already has (grep its file); a missing one "
+            "(pressed fill, scale, label, icon option) goes under Open items as a Track A request, not into the ACs. "
             "For every shared control in an AC (button, chip, field), quote any parent-scoped override in "
             "components.css (`.parent > .btn…`, e.g. `.sheet-panel__foot > .btn--primary { padding: 6px 12px }`) and "
             "put its values in the AC. Name each icon from the artboard's `<use href>` / ICONS.md name, never from the "
@@ -328,10 +346,12 @@ def plan(sprint_id, screens):
         return f"plan: reused ({len(parse_plan(out.read_text(encoding='utf-8')))} tasks; the sprint branch exists)"
     if out.exists():  # a draft written during the previous sprint's build (draft step)
         try:
-            tasks = plan_problems(out)
-        except Stop:
+            tasks = plan_problems(out, t["app"], screens)
+        except Stop as exc:
             tasks = None  # a bad draft: plan again
+            record(sprint_id, "plan", f"draft rejected: {exc}")  # B12b-3: a re-plan had no reason in models.txt
         if tasks:
+            record(sprint_id, "plan", "draft reused")
             missing_icons(sprint_id, out)
             return f"plan: draft reused ({len(tasks)} tasks)"
     sr = runner()
@@ -340,7 +360,7 @@ def plan(sprint_id, screens):
                                rundir(sprint_id) / "plan.log", PLAN_MIN)
     if not out.exists() or out.stat().st_size < 500:
         raise Stop(f"plan: no plan written ({'timed out' if timed_out else d.get('result', '')[:200]})")
-    tasks = plan_problems(out)
+    tasks = plan_problems(out, t["app"], screens)
     missing_icons(sprint_id, out)
     return f"plan: {len(tasks)} tasks"
 
@@ -360,13 +380,17 @@ def missing_icons(sprint_id, out):
     return missing
 
 
-def plan_problems(out):
-    """The plan's tasks; Stop when the plan breaks a rule (1 to 3 tasks, golden task last)."""
+def plan_problems(out, app, screens):
+    """The plan's tasks; Stop when the plan breaks a rule (1 to 3 tasks, golden task last, naming each golden PNG)."""
     tasks = parse_plan(out.read_text(encoding="utf-8"))
     if not 1 <= len(tasks) <= 3:
         raise Stop(f"plan has {len(tasks)} tasks: need 1 to 3")
     if not any("golden" in f for f in tasks[-1]["files"]):
         raise Stop("plan: the last task is not the golden-test task")
+    # B12b-2: T2 Files omitted 16b-cart-empty.png and the worker committed it outside Files
+    pngs = [f"{app}/test/goldens/{s}.png" for s in screens if f"{app}/test/goldens/{s}.png" not in tasks[-1]["files"]]
+    if pngs:
+        raise Stop(f"plan: the golden task's Files do not name {', '.join(pngs)}")
     return tasks
 
 
@@ -387,12 +411,15 @@ def draft(sprint_id):
         return "draft: no next sprint in the progress file"
     if (rundir(nxt) / "plan.md").exists():
         return f"draft: {nxt} has a plan already"
+    _thread.tag = " (draft)"
     try:
         screens = screens_of(nxt)
         spec(nxt, screens)
         plan(nxt, screens)
     except Stop as exc:
         return f"draft: {nxt} not drafted ({exc}); its run plans it"
+    finally:
+        _thread.tag = ""
     return f"draft: {nxt} specs and plan ready ({', '.join(screens)})"
 
 
@@ -412,8 +439,30 @@ def parse_plan(text):
             "files": re.findall(r"`([^`]+)`", field("Files")) + re.findall(r"`([^`]+)`", field("Test file")),
             "verify": next(iter(re.findall(r"`([^`]+)`", field("VERIFY"))), ""),
             "commit": next(iter(re.findall(r"`([^`]+)`", field("Commit"))), ""),
+            "acs": expand_acs(field("ACs")),
+            "test_file": next(iter(re.findall(r"`([^`]+)`", field("Test file"))), ""),
         })
     return tasks
+
+
+def expand_acs(line):
+    """`AC-16C.1 to AC-16C.3, AC-16C.7` -> ['AC-16C.1', 'AC-16C.2', 'AC-16C.3', 'AC-16C.7']."""
+    def rng(m):
+        return ", ".join(f"{m.group(1)}.{n}" for n in range(int(m.group(2)), int(m.group(3)) + 1))
+    line = re.sub(r"(AC-[\w-]+?)\.(\d+)\s*(?:to|–|—)\s*(?:AC-[\w-]+?\.|\.)?(\d+)", rng, line)
+    return list(dict.fromkeys(re.findall(r"AC-[\w-]+?\.\d+", line)))
+
+
+def ac_coverage(folder, tasks):
+    """{task id: AC ids of its `ACs:` line that its test file does not name} (B12b-3: T1 tested 2 of 15 ACs)."""
+    missing = {}
+    for task in tasks:
+        path = folder / task["test_file"] if task["test_file"] else None
+        text = path.read_text(encoding="utf-8") if path and path.is_file() else ""
+        ids = [a for a in task["acs"] if not re.search(re.escape(a) + r"(?!\d)", text)]
+        if ids:
+            missing[task["id"]] = ids
+    return missing
 
 
 def acceptance_criteria(text):
@@ -421,7 +470,7 @@ def acceptance_criteria(text):
     return m.group(1).strip() if m else ""
 
 
-# ---------------------------------------------------------------- step 4: build (Haiku 5.5, runner)
+# ---------------------------------------------------------------- step 4: build (Sonnet 5.5, runner)
 def sprint_branch(sprint_id):
     t = track_of(sprint_id)
     found = git(t["folder"], "branch", "--list", f"sprint/{sprint_id}-*").stdout.split()
@@ -457,7 +506,7 @@ def build(sprint_id, run=True):
             f"- **Mode:** /autopixel (models: see SKILL.md; per-call log `review/{sprint_id}/models.txt`)\n\n"
             f"## 1. Plan (Orchestrator)\n{plan_text.split(chr(10), 1)[1].strip()}\n\n"
             f"## 2. Handoff (Orchestrator)\nOne brief per task in `review/{sprint_id}/build/T<n>.md` (task, ACs, design "
-            "specs, worker lessons), run by `tools/sprint_runner.py` with the Haiku 5.5 worker.\n\n"
+            "specs, worker lessons), run by `tools/sprint_runner.py` with the Sonnet 5.5 worker.\n\n"
             "## 3. Report (Worker)\n_Filled at close from the runner summary._\n\n"
             "## 4. Review (Reviewer / Tester)\n_Filled at close from the visual review._\n\n"
             "## 5. Closure (Orchestrator)\n_Filled at close._\n", encoding="utf-8")
@@ -484,7 +533,12 @@ def build(sprint_id, run=True):
             f"VERIFY (run from {app}/): {task['verify']}\n\n"
             "Write the tests first for this task's ACs; run them and quote the failing line (red run); then write the "
             "code until VERIFY passes. Each test file stays under 250 lines. Golden task: run the test once with "
-            "--update-goldens, then VERIFY. Design values come only from the design specs; never invent values.\n\n"
+            "--update-goldens, then VERIFY. Design values come only from the design specs; never invent values. "
+            "Test every AC on your task's `ACs:` line (none is left for a later task) and name each AC id (e.g. "
+            "`AC-16C.3`) in its test name; the driver stops the sprint for an AC id missing from your test file. "
+            # B12b-3: T2 widened a scroll tolerance from the plan's 1.5 px to 32 px so its test would pass.
+            "A tolerance (`closeTo`, `moreOrLessEquals`) is never wider than the AC or spec value: when a test fails, "
+            "fix the code, not the tolerance.\n\n"
             # B12b-1 (GPT 6 Luna): T1 passed its tests early, kept polishing in 75 small patches, hit the 150-step
             # limit after 43 min and ended with nothing committed.
             "Commit early: the moment VERIFY passes, stage your files by name and commit with the message above. A "
@@ -526,6 +580,12 @@ def build(sprint_id, run=True):
     failed = after_build_failures(out / f"{sprint_id}-runner.md")
     if failed:  # B12b-1: the runner said DONE while the cart tests failed on a duplicate golden
         raise Stop(f"build: after-build check failed: {failed[0]}")
+    missing = ac_coverage(folder, tasks)
+    if missing:  # B12b-3: T1 left AC-16C.3 to .15 "for later tasks" and the gate passed
+        lines = "".join(f"- FAIL: ac coverage {k}: {', '.join(v)}\n" for k, v in missing.items())
+        with (out / f"{sprint_id}-runner.md").open("a", encoding="utf-8") as f:
+            f.write(lines)
+        raise Stop("ac coverage: " + "; ".join(f"{k} test file does not name {', '.join(v)}" for k, v in missing.items()))
     return f"build done: {[x['id'] for x in runner_tasks]}"
 
 
@@ -687,7 +747,10 @@ def repair_prompt(sprint_id):
             "needs any other file (sprint_runner.py and fix_finish.py are shared with other modes), changes a model or "
             "effort the user chose, removes a gate, or is already done in the code.\n"
             "2. Small, surgical changes in the existing style. For each code change add or update a test in "
-            "tools/test_autopixel.py (no model calls in tests). Keep SKILL.md true to the code.\n"
+            "tools/test_autopixel.py (no model calls in tests).\n"
+            "   SKILL.md: Claude Code blocks edits under .claude/, so do not edit it there. When the code changes what "
+            f"SKILL.md says, write the WHOLE updated file to review/{sprint_id}/SKILL.md.new (read the current "
+            ".claude/skills/autopixel/SKILL.md first, change only the lines your fixes touch); the driver installs it.\n"
             "3. Run `python tools/test_autopixel.py` until it passes. Do not commit, stage or run any other git command.\n"
             "4. Final reply: one line per fix, `APPLIED <n>: <what changed>` or `SKIPPED <n>: <reason>`.")
 
@@ -722,6 +785,10 @@ def repair(sprint_id):
         d, timed_out = claude_call(sprint_id, "repair", repair_prompt(sprint_id), wt, INSPECT_MODEL, INSPECT_EFFORT,
                                    tools, None, run_dir / "repair.log", REPAIR_MIN)
         reply = (d.get("result") or "").strip()
+        skill_new = wt / "review" / sprint_id / "SKILL.md.new"  # B12b-1..3: Opus may not edit .claude/ itself
+        if skill_new.exists() and skill_new.stat().st_size > 1000 and \
+                "name: autopixel" in skill_new.read_text(encoding="utf-8")[:200]:
+            shutil.copy(skill_new, wt / ".claude" / "skills" / "autopixel" / "SKILL.md")
         changed = sorted(set(git(wt, "diff", "--name-only").stdout.split()
                              + git(wt, "ls-files", "--others", "--exclude-standard").stdout.split()))
         outside = [p for p in changed if p not in REPAIR_FILES]
@@ -822,7 +889,7 @@ def close(sprint_id):
     ptext = progress.read_text(encoding="utf-8")
     row = next(r for r in progress_rows(t) if r["id"] == sprint_id)
     link = f"[{sprint_id}](../sprints/{sf.name})" if sf else sprint_id
-    new_row = f"| {link} | {row['title']} | {row['screens']} | Haiku 5.5 high claude2 (autopixel) | Closed |"
+    new_row = f"| {link} | {row['title']} | {row['screens']} | Sonnet 5.5 high claude2 (autopixel) | Closed |"
     progress.write_text(ptext.replace(row["line"], new_row), encoding="utf-8")
     ratings = folder / "docs" / "sprints" / "autopixel-ratings.md"
     if not ratings.exists():
@@ -846,7 +913,7 @@ def close(sprint_id):
 # ---------------------------------------------------------------- run: all steps
 STEP_MODELS = {  # shown on each progress line, like /autosprint
     "sync": "no model", "spec": "Beam Free max (OpenCode)", "plan": "Sonnet 5.5 medium (claude2)",
-    "build": "Haiku 5.5 high (claude2)",
+    "build": "Sonnet 5.5 high (claude2)",
     "check": "Opus 5.5 high review (claude) + Haiku 5.5 high fix (claude2)",
     "baseline": "no model", "inspect": "Opus 5.5 high (claude)", "repair": "Opus 5.5 high (claude)",
     "close": "no model",
