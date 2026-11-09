@@ -4,6 +4,7 @@
 param(
     [string]$Repo = "D:\tablebooking",
     [string]$Track = "D:\tablebooking-customer",
+    [string]$TrackC = "D:\tablebooking-restaurant",
     [string]$OpenCodeAgents = "$env:USERPROFILE\.config\opencode\agents",
     [switch]$Push
 )
@@ -21,7 +22,10 @@ $files = @(
     "tools\visual_diff.py", "tools\fix_finish.py", "tools\export_design_png.py",
     # skills
     ".claude\skills\autosprint\SKILL.md", ".claude\skills\ultrasprint\SKILL.md", ".claude\skills\autopixel\SKILL.md",
-    ".claude\skills\run-pixel-sprint\SKILL.md",
+    ".claude\skills\run-pixel-sprint\SKILL.md", ".claude\skills\plan-sprint\SKILL.md", ".claude\skills\run-sprint-oc\SKILL.md",
+    # project rules the prompts name: root rules, worker lessons (Track A), drafter rules, app lessons and visual review
+    "AGENTS.md", "docs\sprints\worker-lessons.md", "docs\sprints\drafter-backend.md", "docs\sprints\drafter-app.md",
+    "docs\sprints\app-visual-review.md", "docs\quality\testing.md",
     # Claude Code agents the drivers start
     ".claude\agents\draft-checker.md", ".claude\agents\drafter.md", ".claude\agents\reviewer.md",
     ".claude\agents\tester.md", ".claude\agents\design-reader.md",
@@ -36,13 +40,27 @@ foreach ($f in $files) {
     New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
     Copy-Item $src $dst -Force
 }
-# Track B keeps the autopixel ratings and the app lessons (the inspector edits them there)
-foreach ($f in @("docs\sprints\autopixel-ratings.md", "docs\sprints\app-worker-lessons.md", "docs\sprints\app-visual-lessons.md")) {
-    $src = Join-Path $Track $f
+# The track folders keep the autopixel ratings, the app lessons (the inspector edits them there) and the progress
+# file with the track's loop rules ("Team and visual review", "Build with the runner")
+$tracks = @{ "customer" = @($Track, "docs\plan\progress-customer.md"); "restaurant" = @($TrackC, "docs\plan\progress-restaurant.md") }
+foreach ($name in $tracks.Keys) {
+    $root, $progress = $tracks[$name]
+    foreach ($f in @("docs\sprints\autopixel-ratings.md", "docs\sprints\app-worker-lessons.md",
+                     "docs\sprints\app-visual-lessons.md", $progress)) {
+        $src = Join-Path $root $f
+        if (Test-Path $src) {
+            $dst = Join-Path $Kit ("track-docs\$name\" + (Split-Path $f -Leaf))
+            New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+            Copy-Item $src $dst -Force
+        }
+    }
+}
+# autosprint's local (git-ignored) mode ratings and flow gaps
+foreach ($f in @("review\ultra\GAPS.md", "review\ultra\autosprint-ratings.md")) {
+    $src = Join-Path $Repo $f
     if (Test-Path $src) {
-        $dst = Join-Path $Kit ("track-docs\" + (Split-Path $f -Leaf))
-        New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
-        Copy-Item $src $dst -Force
+        New-Item -ItemType Directory -Force (Join-Path $Kit "docs\autosprint-local") | Out-Null
+        Copy-Item $src (Join-Path $Kit ("docs\autosprint-local\" + (Split-Path $f -Leaf))) -Force
     }
 }
 # OpenCode agents (they live in the user folder, not in the repo)

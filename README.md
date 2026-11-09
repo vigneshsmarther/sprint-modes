@@ -19,11 +19,15 @@ New laptop or new project: [guides\setup.md](guides/setup.md).
 | `guides\autopixel.md` | Full autopixel guide: steps, models, accounts, commands, gates, outputs |
 | `guides\setup.md` | Install, accounts, paths to change, smoke tests |
 | `kit\tools\` | The drivers, their helpers and their tests (no model calls in tests) |
-| `kit\.claude\skills\` | The Claude Code skills (`/autosprint`, `/autopixel`, and the base `/ultrasprint`, `/run-pixel-sprint`) |
+| `kit\.claude\skills\` | The Claude Code skills (`/autosprint`, `/autopixel`, and the ones they build on: `/ultrasprint`, `/run-pixel-sprint`, `/plan-sprint`, `/run-sprint-oc`) |
 | `kit\.claude\agents\` | Claude Code subagents the drivers start (draft-checker, drafter, reviewer, tester, design-reader) |
 | `kit\opencode-agents\` | OpenCode agents (cc-worker, cc-drafter, cc-reviewer); copy to `~\.config\opencode\agents\` |
-| `kit\docs\` | Sprint rules (`docs\sprints\README.md`), autosprint ratings, the autosprint research paper (md + pdf) |
-| `kit\track-docs\` | Autopixel ratings and the app lessons files (from the Track B folder) |
+| `kit\AGENTS.md` | The project's main agent rules (golden rules, sprint method, git rules) |
+| `kit\docs\sprints\` | Sprint rules (`README.md`), Track A worker lessons (`worker-lessons.md`), drafter rules (`drafter-backend.md`, `drafter-app.md`), app visual review rules, autosprint ratings |
+| `kit\docs\quality\testing.md` | Test rules the workers and the tester follow |
+| `kit\docs\research\` | The autosprint research paper (md + pdf) |
+| `kit\docs\autosprint-local\` | Autosprint's local logs: per-run mode ratings and the flow gaps list (`GAPS.md`) |
+| `kit\track-docs\customer\`, `restaurant\` | Per track: app worker lessons, app visual lessons, autopixel ratings, and the progress file (its loop rules) |
 | `kit\VERSION.txt` | The project commit the kit was copied from |
 | `refresh.ps1` | Copies the newest files from the project into `kit\` (the guides are not touched) |
 
