@@ -236,7 +236,33 @@ def preflight(sprint_id):
         problems.append("opencode CLI not on PATH")
     if not (Path.home() / ".config" / "opencode" / "agents" / "cc-worker.md").exists():
         problems.append("OpenCode agent cc-worker.md missing")
+    problems += deepai_problems([SPEC_MODEL, sr.WORKERS.get(BUILD_WORKER, {}).get("model", ""), fix_model()])
     return problems
+
+
+DEEPAI_HEALTH = "http://127.0.0.1:8799/health"  # the local Deep AI Code bridge (~/.config/opencode/deepai-bridge)
+
+
+def fix_model():
+    sys.path.insert(0, str(REPO / "tools"))
+    import pixel_review
+    return pixel_review.FIX_MODEL
+
+
+def deepai_problems(models):
+    """A `deepai/` model needs the DeepAI Code app and its local bridge; both stop after a reboot."""
+    if not any(str(m).startswith("deepai/") for m in models):
+        return []
+    import urllib.request
+    try:
+        with urllib.request.urlopen(DEEPAI_HEALTH, timeout=5) as r:
+            if json.loads(r.read().decode("utf-8")).get("healthy"):
+                return []
+            why = "not healthy (is the DeepAI Code app open and signed in?)"
+    except Exception as exc:
+        why = f"not reachable ({exc.__class__.__name__})"
+    return [f"Deep AI Code bridge {why}: open the DeepAI Code app, then run "
+            "`start pythonw $HOME\\.config\\opencode\\deepai-bridge\\deepai_bridge.py`"]
 
 
 # ---------------------------------------------------------------- step 2: spec (Beam Free)

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "opencode-go": {
+      "models": {
+        "deepseek-v4.1-flash": {
+          "variants": {
+            "medium": { "reasoningEffort": "medium" }
+          }
+        }
+      }
+    },
+    "deepai": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "DeepAI Code",
+      "options": {
+        "baseURL": "http://127.0.0.1:8799/v1",
+        "apiKey": "local-bridge-no-key-needed"
+      },
+      "models": {
+        "gpt-6-luna": { "name": "GPT-6 Luna", "limit": { "context": 1048576, "output": 128000 } },
+        "gpt-6-astra": { "name": "GPT-6 Astra", "limit": { "context": 1048576, "output": 128000 } },
+        "gpt-6.1-sol": { "name": "GPT-6.1 Sol", "limit": { "context": 1048576, "output": 128000 } },
+        "deepseek-v4.1-flash": { "name": "DeepSeek V4.1 Flash", "limit": { "context": 1048576, "output": 131072 } },
+        "muse-spark-1.3": { "name": "Muse Spark 1.3", "limit": { "context": 1048576, "output": 131072 } },
+        "glm-5.3": { "name": "GLM 5.3", "limit": { "context": 1048576, "output": 131072 } },
+        "kimi-k3": { "name": "Kimi K3", "limit": { "context": 1048576, "output": 131072 } }
+      }
+    }
+  }
+}

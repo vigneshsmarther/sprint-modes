@@ -47,7 +47,8 @@ Each progress line shows time, sprint, step and model, and the live task lines:
 
 ## What each step does
 1. **Sync and preflight**: `git merge main` into the track branch; checks the folder and branch, a `Planned` row in the
-   progress file, the track's `tools/` equal to main's, the runner worker, the claude2 folder, the CLIs.
+   progress file, the track's `tools/` equal to main's, the runner worker, the claude2 folder, the CLIs, and the
+   Deep AI Code bridge health when a step uses a `deepai/` model (see `opencode-setup.md`).
 2. **Spec**: one Beam session per screen writes `review/<id>/spec/<screen>.md` from the HTML artboard. Reused if present.
 3. **Plan**: Sonnet writes `review/<id>/plan.md`: Goal, Scope, ACs with exact values, 1 to 3 tasks in a fixed
    format, golden-test task last, test files under 250 lines. It must quote parent-scoped CSS overrides and name icons

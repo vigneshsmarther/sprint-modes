@@ -455,6 +455,25 @@ class Draft(TrackFixture):
                 self.assertIn("B12a-2 draft next | draft: B12b specs and plan ready", out.getvalue())
 
 
+class DeepAIBridge(unittest.TestCase):
+    def test_no_deepai_model_no_check(self):
+        with mock.patch("urllib.request.urlopen") as op:
+            self.assertEqual(ap.deepai_problems(["opencode-go/beam-free#max"]), [])
+            op.assert_not_called()
+
+    def test_bridge_down_is_a_preflight_problem(self):
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("refused")):
+            problems = ap.deepai_problems(["deepai/gpt-6-luna#high"])
+        self.assertEqual(len(problems), 1)
+        self.assertIn("deepai_bridge.py", problems[0])
+
+    def test_bridge_healthy_passes(self):
+        resp = mock.MagicMock()
+        resp.__enter__.return_value.read.return_value = b'{"healthy": true}'
+        with mock.patch("urllib.request.urlopen", return_value=resp):
+            self.assertEqual(ap.deepai_problems(["deepai/gpt-6-luna#high"]), [])
+
+
 class OpenCodeFolder(unittest.TestCase):
     def test_session_folder_is_the_track_not_the_shell_pwd(self):
         sr = ap.runner()

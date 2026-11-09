@@ -32,7 +32,7 @@ Track B / C version of `/autosprint` (user decision 2026-11-09). The sprint rule
 **Draft (like /autosprint's drafter, user decision 2026-11-09):** when the build starts, a background thread drafts the next sprint: the first row after this one in the progress file that is not Closed. Beam Free max writes its specs and Sonnet 5.5 medium (claude2) its plan, into `review/<next id>/`. The next run reuses them (the plan only when it still passes the plan rules; else it plans again). A draft never stops the running sprint; the run waits for it before it ends. Turn it off with `--no-draft`.
 
 ## Gates and stops
-- Preflight: track folder on its track branch, a Planned row, the track's `tools/` equal to main's (else commit on main; `sync` merges them), runner worker `luna`, the claude2 folder, the `claude` and `opencode` CLIs, agent `cc-worker`.
+- Preflight: track folder on its track branch, a Planned row, the track's `tools/` equal to main's (else commit on main; `sync` merges them), runner worker `luna`, the claude2 folder, the `claude` and `opencode` CLIs, agent `cc-worker`, and, when a step uses a `deepai/` model, the Deep AI Code bridge (`http://127.0.0.1:8799/health`; the DeepAI Code app and `deepai_bridge.py` must run).
 - Spec: no spec after 2 tries: stop.
 - Plan: no plan, not 1 to 3 tasks, or the last task is not the golden task: stop.
 - Build: the runner stops a task after one retry (exit 2): stop.
