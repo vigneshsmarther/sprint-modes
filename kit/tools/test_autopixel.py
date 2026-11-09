@@ -20,9 +20,9 @@ EXPECTED = {
     1: ("Sonnet 5.5", "medium"),
     2: ("Beam Free", "max"),
     3: ("Sonnet 5.5", "medium"),
-    4: ("GPT 6 Luna", "high"),
+    4: ("Haiku 5.5", "high"),
     5: ("Opus 5.5", "high"),
-    6: ("GPT 6 Luna", "high"),
+    6: ("Haiku 5.5", "high"),
     7: ("Opus 5.5", "high"),
     8: ("Opus 5.5", "high"),
 }
@@ -83,9 +83,9 @@ class SkillTable(unittest.TestCase):
         import sprint_runner as sr
         self.assertEqual(ap.SPEC_MODEL, "opencode-go/beam-free#max")
         self.assertEqual((ap.PLAN_MODEL, ap.PLAN_EFFORT), ("sonnet", "medium"))
-        self.assertEqual(sr.WORKERS[ap.BUILD_WORKER]["model"], "deepai/gpt-6-luna#high")
+        self.assertEqual(sr.WORKERS[ap.BUILD_WORKER], {"kind": "claude", "model": "haiku", "effort": "high", "account": sr.ACCOUNT2})
         self.assertEqual((pr.REVIEW_MODEL, pr.REVIEW_EFFORT), ("opus", "high"))
-        self.assertEqual(pr.FIX_MODEL, "deepai/gpt-6-luna#high")
+        self.assertEqual(pr.FIX_MODEL, "claude2:haiku#high")
         self.assertEqual((ap.INSPECT_MODEL, ap.INSPECT_EFFORT), ("opus", "high"))
 
 
@@ -157,7 +157,7 @@ class PlanAndBuild(TrackFixture):
         sf = self.track / "docs" / "sprints" / "B12a-2-item-sheet-clear-cart.md"
         self.assertIn("## 1. Plan", sf.read_text(encoding="utf-8"))
         data = json.loads((self.rd() / "build" / "runner-plan.json").read_text(encoding="utf-8"))
-        self.assertEqual(data["worker"], "luna")
+        self.assertEqual(data["worker"], "haiku2")
         self.assertEqual(data["tasks"][1]["verify"],
                          "flutter test --no-pub --tags golden test/screens/takeaway_sheet_golden_test.dart")
         self.assertIn("customer_app/lib/features/takeaway/**", data["tasks"][0]["allowed"])
@@ -265,7 +265,7 @@ class GateAndClose(TrackFixture):
         self.assertIn("Driver repair (Opus): not run", sf)
         progress = (self.track / "docs" / "plan" / "progress-customer.md").read_text(encoding="utf-8")
         self.assertIn("| [B12a-2](../sprints/B12a-2-item-sheet-clear-cart.md) |", progress)
-        self.assertIn("| GPT 6 Luna high (autopixel) | Closed |", progress)
+        self.assertIn("| Haiku 5.5 high claude2 (autopixel) | Closed |", progress)
         self.assertIn("| B12a-2 | 8 | 7 |", (self.track / "docs" / "sprints" / "autopixel-ratings.md").read_text(encoding="utf-8"))
         self.assertEqual(ap.next_sprint("B")[0], "B12b")
 
@@ -380,7 +380,7 @@ class RunLines(TrackFixture):
             ap.run("B12a-2")
         text = out.getvalue()
         self.assertRegex(text, r"\d\d:\d\d B12a-2 spec \| Beam Free max \(OpenCode\) \.\.\.")
-        self.assertRegex(text, r"\d\d:\d\d B12a-2 build \| GPT 6 Luna high")
+        self.assertRegex(text, r"\d\d:\d\d B12a-2 build \| Haiku 5.5 high \(claude2\)")
         self.assertRegex(text, r"B12a-2 plan \| \d+ min \| plan ok")
         self.assertIn("B12a-2 repair | Opus 5.5 high (claude) ...", text)
         self.assertIn("B12a-2 gate | Opus verdicts | PASS", text)
@@ -573,11 +573,13 @@ class PixelReview(unittest.TestCase):
 
     def test_fixer_prompt_forbids_loosened_tests_and_drawn_icons(self):
         import sprint_runner as sr
-        with mock.patch.object(sr, "run_opencode", return_value=("", "", False)) as run, \
+        with mock.patch.object(self.pr, "claude_run", return_value=("done", False)) as run, \
                 mock.patch.object(self.pr, "sprint_files", return_value=[]), \
                 mock.patch.object(self.pr, "test_file_of", return_value="test/screens/cart_golden_test.dart"):
             self.pr.fix(self.out, "B12b-1", "16-cart", [], note="USER NOTE: x")
-        prompt = run.call_args[0][0][-1]
+        prompt = run.call_args[0][0]
+        self.assertEqual(run.call_args[0][2:4], ("haiku", "high"))  # 2026-11-10: Haiku 5.5 high fixer on claude2
+        self.assertEqual(run.call_args.kwargs["account"], sr.ACCOUNT2)
         self.assertIn("Never change or loosen a test expectation to fit your layout", prompt)
         self.assertIn("say so and commit nothing", prompt)
         self.assertIn("never draw an icon by hand", prompt)

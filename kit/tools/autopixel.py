@@ -4,9 +4,9 @@ Models (user decision 2026-11-09; .claude/skills/autopixel/SKILL.md):
   1 find, sync     no model                                   next, sync, preflight
   2 spec           Beam Free max (OpenCode, cc-worker)        spec
   3 plan           Sonnet 5.5 medium (claude2, $20)           plan
-  4 build          GPT 6 Luna high (runner, Deep AI Code)     build
+  4 build          Haiku 5.5 high (runner, claude2 $20)       build
   5 check          Opus 5.5 high (claude, $200)               check (tools/pixel_review.py)
-  6 fix            GPT 6 Luna high (OpenCode, Deep AI Code)   inside check
+  6 fix            Haiku 5.5 high (claude -p, claude2 $20)    inside check
   7 approve        no model (Opus verdicts + suite)           gate, baseline
   8 close          Opus 5.5 high inspector, then no model     inspect, repair, close
                    repair: Opus 5.5 high applies the inspector's driver fixes in a temporary worktree of main;
@@ -43,7 +43,7 @@ TRACKS = {
 }
 SPEC_MODEL = "opencode-go/beam-free#max"
 PLAN_MODEL, PLAN_EFFORT = "sonnet", "medium"     # claude2 ($20)
-BUILD_WORKER = "luna"                            # sprint_runner WORKERS: deepai/gpt-6-luna#high (2026-11-09; was Muse Spark)
+BUILD_WORKER = "haiku2"                          # sprint_runner WORKERS: Haiku 5.5 high, claude2 (2026-11-10; was GPT 6 Luna)
 INSPECT_MODEL, INSPECT_EFFORT = "opus", "high"   # claude ($200)
 SPEC_MIN, PLAN_MIN, INSPECT_MIN, REPAIR_MIN = 20, 30, 15, 25
 # repair (user decision 2026-11-09): Opus may change only these files; sprint_runner.py and fix_finish.py are
@@ -421,7 +421,7 @@ def acceptance_criteria(text):
     return m.group(1).strip() if m else ""
 
 
-# ---------------------------------------------------------------- step 4: build (GPT 6 Luna, runner)
+# ---------------------------------------------------------------- step 4: build (Haiku 5.5, runner)
 def sprint_branch(sprint_id):
     t = track_of(sprint_id)
     found = git(t["folder"], "branch", "--list", f"sprint/{sprint_id}-*").stdout.split()
@@ -457,7 +457,7 @@ def build(sprint_id, run=True):
             f"- **Mode:** /autopixel (models: see SKILL.md; per-call log `review/{sprint_id}/models.txt`)\n\n"
             f"## 1. Plan (Orchestrator)\n{plan_text.split(chr(10), 1)[1].strip()}\n\n"
             f"## 2. Handoff (Orchestrator)\nOne brief per task in `review/{sprint_id}/build/T<n>.md` (task, ACs, design "
-            "specs, worker lessons), run by `tools/sprint_runner.py` with the GPT 6 Luna worker.\n\n"
+            "specs, worker lessons), run by `tools/sprint_runner.py` with the Haiku 5.5 worker.\n\n"
             "## 3. Report (Worker)\n_Filled at close from the runner summary._\n\n"
             "## 4. Review (Reviewer / Tester)\n_Filled at close from the visual review._\n\n"
             "## 5. Closure (Orchestrator)\n_Filled at close._\n", encoding="utf-8")
@@ -822,7 +822,7 @@ def close(sprint_id):
     ptext = progress.read_text(encoding="utf-8")
     row = next(r for r in progress_rows(t) if r["id"] == sprint_id)
     link = f"[{sprint_id}](../sprints/{sf.name})" if sf else sprint_id
-    new_row = f"| {link} | {row['title']} | {row['screens']} | GPT 6 Luna high (autopixel) | Closed |"
+    new_row = f"| {link} | {row['title']} | {row['screens']} | Haiku 5.5 high claude2 (autopixel) | Closed |"
     progress.write_text(ptext.replace(row["line"], new_row), encoding="utf-8")
     ratings = folder / "docs" / "sprints" / "autopixel-ratings.md"
     if not ratings.exists():
@@ -846,8 +846,8 @@ def close(sprint_id):
 # ---------------------------------------------------------------- run: all steps
 STEP_MODELS = {  # shown on each progress line, like /autosprint
     "sync": "no model", "spec": "Beam Free max (OpenCode)", "plan": "Sonnet 5.5 medium (claude2)",
-    "build": "GPT 6 Luna high (Deep AI Code, OpenCode)",
-    "check": "Opus 5.5 high review (claude) + GPT 6 Luna high fix (OpenCode)",
+    "build": "Haiku 5.5 high (claude2)",
+    "check": "Opus 5.5 high review (claude) + Haiku 5.5 high fix (claude2)",
     "baseline": "no model", "inspect": "Opus 5.5 high (claude)", "repair": "Opus 5.5 high (claude)",
     "close": "no model",
     "draft": "Beam Free max specs + Sonnet 5.5 medium plan (claude2)",

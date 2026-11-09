@@ -10,16 +10,16 @@ the sprint merges into the track branch (never `main`, never pushed).
 | 1 | Find, sync, preflight | No model (driver) | — |
 | 2 | Spec, one per screen | Beam Free max (`opencode-go/beam-free#max`, agent `cc-worker`) | OpenCode Go |
 | 3 | Plan (1 to 3 tasks, golden task last; reuses a valid draft) | Sonnet 5.5 medium (`claude -p`) | claude2 ($20) |
-| 4 | Build, one session per task | GPT 6 Luna high (`deepai/gpt-6-luna#high`, runner worker `luna`) | Deep AI Code (OpenCode) |
+| 4 | Build, one session per task | Haiku 5.5 high (runner worker `haiku2`) | claude2 ($20) |
 | 5 | Next draft (background, during build and check) | Beam Free max specs + Sonnet 5.5 medium plan | OpenCode Go / claude2 |
 | 6 | Check: screen diffs and findings | Opus 5.5 high (`tools/pixel_review.py`) | claude ($200) |
-| 7 | Fix: failed screens, one round | GPT 6 Luna high (`cc-worker`, in `pixel_review.py`) | Deep AI Code (OpenCode) |
+| 7 | Fix: failed screens, one round | Haiku 5.5 high (`claude -p`, in `pixel_review.py`, `FIX_MODEL = claude2:haiku#high`) | claude2 ($20) |
 | 8 | Gate (+ baseline) | Opus verdicts, no new call | — |
 | 9 | Inspect: rate steps, builder and driver; add lessons | Opus 5.5 high | claude ($200) |
 | 10 | Repair the driver | Opus 5.5 high | claude ($200) |
 | 11 | Close + merge into the track branch | No model (driver) | — |
 
-Model history: build was Muse Spark 1.3 Contributor xhigh and fix DeepSeek V4.1 Flash high until 2026-11-09 (after B12a-2).
+Model history: Muse Spark 1.3 Contributor xhigh build + DeepSeek V4.1 Flash high fix (B12a-2: builder 8/10) -> GPT 6 Luna high both (B12b-1: builder 4/10, fixer 2/10) -> Haiku 5.5 high on claude2 both, from 2026-11-10.
 
 ## Run (PowerShell, from the main repo folder)
 ```powershell
@@ -38,10 +38,10 @@ Exit code: 0 = closed and merged; 2 = stopped (the `STOPPED` line says why and g
 Each progress line shows time, sprint, step and model, and the live task lines:
 ```
 19:30 B12a-2 spec | Beam Free max (OpenCode) ...
-20:10 B12a-2 build | T2 started (try 1, worker luna)
+20:10 B12a-2 build | T2 started (try 1, worker haiku2)
 20:22 B12a-2 build | T2 done (try 1): PASS (12.0 min, 55 turns)
 20:40 B12a-2 check | round 0: 15b-item-sheet FAIL
-20:40 B12a-2 check | fix: 15b-item-sheet started (GPT 6 Luna high)
+20:40 B12a-2 check | fix: 15b-item-sheet started (Haiku 5.5 high, claude2)
 21:40 B12b-1 draft next | draft: B12b-2 specs and plan ready
 ```
 

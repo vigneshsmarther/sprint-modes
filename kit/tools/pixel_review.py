@@ -18,7 +18,7 @@ Per round:
    rules in docs/sprints/app-visual-review.md: it reads the side-by-side cut images and the reports
    and writes findings with their cause and file. Saves review/BN/<name>-review.txt.
    (Until B7c: one DeepSeek session per screen; it listed noise and missed real defects.)
-2. For each FAIL, a GPT 6 Luna high fixer (Deep AI Code; was DeepSeek V4.1 Flash until 2026-11-09) (OpenCode cc-worker, FIX_MINUTES cap; /autopixel,
+2. For each FAIL, a Haiku 5.5 high fixer on claude2 (`claude -p`, 2026-11-10; was GPT 6 Luna, before that DeepSeek) (OpenCode cc-worker, FIX_MINUTES cap; /autopixel,
    2026-11-09; was Sonnet high) fixes the findings,
    refreshes the screen's golden and commits `BN: fix <name>`. Fixers run one at a time (one git
    index), and no new fixer starts after FIX_BUDGET_MIN; the rest is left to the orchestrator. A
@@ -47,7 +47,10 @@ import review_shots  # noqa: E402
 
 CLAUDE = str(Path.home() / ".local" / "bin" / "claude.exe")
 REVIEW_MODEL, REVIEW_EFFORT = "opus", "high"  # user decision (2026-11-09, /autopixel): Opus 5.5 high checks
-FIX_MODEL = "deepai/gpt-6-luna#high"  # user decision (2026-11-09): GPT 6 Luna high, Deep AI Code (OpenCode); was DeepSeek
+# user decision (2026-11-10): Haiku 5.5 high on claude2 ($20), `claude -p`; was GPT 6 Luna (B12b-1 fixer 2/10), DeepSeek
+FIX_MODEL = "claude2:haiku#high"
+FIX_TOOLS = ["Read", "Edit", "Write", "Glob", "Grep", "Bash(python tools/fix_finish.py:*)", "Bash(git status:*)",
+             "Bash(git diff:*)"]
 REVIEW_TOOLS = ["Read", "Glob", "Grep"]
 RULES = (ROOT / "docs" / "sprints" / "app-visual-review.md").read_text(encoding="utf-8")
 TRACK_BRANCH = {"B": "track/customer-ui", "C": "track/restaurant-ui"}
@@ -57,9 +60,11 @@ FIX_BUDGET_MIN = 12      # no new fixer starts after this many minutes of fixing
 USAGE = []               # one line per Claude call, for the summary
 
 
-def claude_run(prompt, log, model, effort, tools, minutes, role):
-    """Run `claude -p` on the main account; return (final reply, timed out)."""
-    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}  # not claude2's $20 account
+def claude_run(prompt, log, model, effort, tools, minutes, role, account=None):
+    """Run `claude -p` on the main account, or on `account` (a config dir: claude2); return (reply, timed out)."""
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}  # the reviewer: not claude2's $20 account
+    if account:
+        env["CLAUDE_CONFIG_DIR"] = account
     cmd = [CLAUDE, "-p", prompt, "--model", model, "--effort", effort, "--output-format", "json",
            "--no-session-persistence", "--permission-mode", "dontAsk", "--strict-mcp-config", "--allowedTools", *tools]
     try:
@@ -181,15 +186,20 @@ def fix(out, sprint, name, files, note=None):
               f"its ICONS.md svg (drop class and aria-hidden, add xmlns) and pass it to the command; never draw an "
               f"icon by hand (B12b-1). "
               f"Final reply: max 5 lines.")
-    # GPT 6 Luna fixer (OpenCode cc-worker) in this track folder; the brief is a command-line argument (keep it short)
     import sprint_runner as sr
-    sid, _, timed_out = sr.run_opencode(["--agent", "cc-worker", "-m", FIX_MODEL, prompt],
-                                        out / f"{name}-fix.log", FIX_MINUTES)
-    info = sr.summarise(sr.wait_idle(sid)[0]) if sid and not timed_out else {}  # the session outlives `opencode run`
-    usage = (f"fixer {name} {info.get('models') or FIX_MODEL} {info.get('variant') or ''}: {info.get('minutes', '?')} min, "
-             f"{info.get('turns', '?')} turns")
-    USAGE.append(usage)
-    reply = f"{info.get('report') or '(no reply)'}\n[{usage}]" + (" (timed out)" if timed_out else "")
+    if FIX_MODEL.startswith("claude2:"):  # Haiku on claude2 ($20): headless `claude -p` in this track folder
+        model, _, effort = FIX_MODEL.split(":", 1)[1].partition("#")
+        reply, timed_out = claude_run(prompt, out / f"{name}-fix.log", model, effort or "high", FIX_TOOLS, FIX_MINUTES,
+                                      f"fixer {name} {model} {effort} (claude2)", account=sr.ACCOUNT2)
+        reply += " (timed out)" if timed_out else ""
+    else:  # an OpenCode model (cc-worker); the brief is a command-line argument (keep it short)
+        sid, _, timed_out = sr.run_opencode(["--agent", "cc-worker", "-m", FIX_MODEL, prompt],
+                                            out / f"{name}-fix.log", FIX_MINUTES)
+        info = sr.summarise(sr.wait_idle(sid)[0]) if sid and not timed_out else {}  # the session outlives `opencode run`
+        usage = (f"fixer {name} {info.get('models') or FIX_MODEL} {info.get('variant') or ''}: "
+                 f"{info.get('minutes', '?')} min, {info.get('turns', '?')} turns")
+        USAGE.append(usage)
+        reply = f"{info.get('report') or '(no reply)'}\n[{usage}]" + (" (timed out)" if timed_out else "")
     if timed_out:  # keep a half-done fix out of the tree, but recoverable
         if git("status", "--porcelain", "--untracked-files=no", "--", app):
             git("stash", "push", "-m", f"{sprint} fixer {name}: stopped at {FIX_MINUTES} min", "--", app)
@@ -265,7 +275,7 @@ def main():
             if time.time() - fix_start > FIX_BUDGET_MIN * 60:
                 for_orchestrator.append(f"{name} (fix budget of {FIX_BUDGET_MIN} min used)")
             else:
-                print(f"fix: {name} started (GPT 6 Luna high)", flush=True)
+                print(f"fix: {name} started (Haiku 5.5 high, claude2)", flush=True)
                 fix(out, sprint, name, files)
                 print(f"fix: {name} done", flush=True)
                 fixed.append(name)

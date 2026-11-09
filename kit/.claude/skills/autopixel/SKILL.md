@@ -1,6 +1,6 @@
 ---
 name: autopixel
-description: Run Track B (Customer app) or Track C (Restaurant app) Pixel sprints end to end without manual approval - HTML design to Flutter screens on sample data. tools/autopixel.py drives every step. Beam Free max writes the specs, Sonnet 5.5 medium (claude2) plans, GPT 6 Luna high (Deep AI Code, OpenCode) builds, Opus 5.5 high checks, GPT 6 Luna high fixes, Opus 5.5 high inspects and rates; Opus 5.5 high applies the inspector's driver fixes (tested, merged into main locally); the gate approves and the driver merges the sprint into the track branch (never main, never pushed). Use when the user says /autopixel <id> [<id>...] or /autopixel next B|C.
+description: Run Track B (Customer app) or Track C (Restaurant app) Pixel sprints end to end without manual approval - HTML design to Flutter screens on sample data. tools/autopixel.py drives every step. Beam Free max writes the specs, Sonnet 5.5 medium (claude2) plans, Haiku 5.5 high (claude2) builds, Opus 5.5 high checks, Haiku 5.5 high (claude2) fixes, Opus 5.5 high inspects and rates; Opus 5.5 high applies the inspector's driver fixes (tested, merged into main locally); the gate approves and the driver merges the sprint into the track branch (never main, never pushed). Use when the user says /autopixel <id> [<id>...] or /autopixel next B|C.
 ---
 
 # /autopixel <sprint id> [<sprint id> ...]
@@ -13,9 +13,9 @@ Track B / C version of `/autosprint` (user decision 2026-11-09). The sprint rule
 | 1 | Find, sync, preflight | Sonnet 5.5 medium (this session; no model call) | `next`, `sync`, `preflight` | claude2 ($20) |
 | 2 | Spec, one per screen | Beam Free max (`opencode-go/beam-free#max`, agent `cc-worker`) | `spec` | OpenCode |
 | 3 | Plan (1 to 3 tasks, golden task last) | Sonnet 5.5 medium (`claude -p`) | `plan` | claude2 ($20) |
-| 4 | Build, one session per task | GPT 6 Luna high, provider Deep AI Code (`deepai/gpt-6-luna#high`, runner worker `luna`) | `build` | OpenCode |
+| 4 | Build, one session per task | Haiku 5.5 high (runner worker `haiku2`; was GPT 6 Luna until 2026-11-10) | `build` | claude2 ($20) |
 | 5 | Check: screen diffs and findings | Opus 5.5 high (`tools/pixel_review.py`) | `check` | claude ($200) |
-| 6 | Fix: failed screens, one round; `fix_finish.py` also runs the tests that import the changed files | GPT 6 Luna high, provider Deep AI Code (`cc-worker`, in `pixel_review.py`) | `check` | OpenCode |
+| 6 | Fix: failed screens, one round; `fix_finish.py` also runs the tests that import the changed files | Haiku 5.5 high (`claude -p`, in `pixel_review.py`) | `check` | claude2 ($20) |
 | 7 | Approve: every verdict PASS, suite green or only pre-existing failures | Opus 5.5 high verdicts (no new call) | `gate`, `baseline` | — |
 | 8 | Close: rate steps, builder and driver; add lessons; fix the driver; Closure; merge | Opus 5.5 high inspector and repairer, then the driver | `inspect`, `repair`, `close` | claude ($200) |
 
@@ -32,7 +32,7 @@ Track B / C version of `/autosprint` (user decision 2026-11-09). The sprint rule
 **Draft (like /autosprint's drafter, user decision 2026-11-09):** when the build starts, a background thread drafts the next sprint: the first row after this one in the progress file that is not Closed. Beam Free max writes its specs and Sonnet 5.5 medium (claude2) its plan, into `review/<next id>/`. The next run reuses them (the plan only when it still passes the plan rules; else it plans again). A draft never stops the running sprint; the run waits for it before it ends. Turn it off with `--no-draft`.
 
 ## Gates and stops
-- Preflight: track folder on its track branch, a Planned row, the track's `tools/` equal to main's (else commit on main; `sync` merges them), runner worker `luna`, the claude2 folder, the `claude` and `opencode` CLIs, agent `cc-worker`, and, when a step uses a `deepai/` model, the Deep AI Code bridge (`http://127.0.0.1:8799/health`; the DeepAI Code app and `deepai_bridge.py` must run).
+- Preflight: track folder on its track branch, a Planned row, the track's `tools/` equal to main's (else commit on main; `sync` merges them), runner worker `haiku2`, the claude2 folder, the `claude` and `opencode` CLIs, agent `cc-worker`, and, when a step uses a `deepai/` model, the Deep AI Code bridge (`http://127.0.0.1:8799/health`; the DeepAI Code app and `deepai_bridge.py` must run).
 - Spec: no spec after 2 tries: stop.
 - Plan: no plan, not 1 to 3 tasks, the last task is not the golden task, or it names an icon that is not in the design's ICONS.md: stop. An icon in ICONS.md with no SVG yet is no stop: the worker adds the SVG from ICONS.md.
 - Build: the runner stops a task after one retry (exit 2), or an after-build check in `<id>-runner.md` is `- FAIL:` (B12b-1: a duplicate golden): stop; resume `--from build`.
