@@ -131,7 +131,7 @@ def claude_call(sprint_id, step, prompt, cwd, model, effort, tools, account, log
 
 
 RUNNER_LINES = r"(T\d+ (started|done)|after-build check (started|done)|resuming:)"
-CHECK_LINES = r"(round \d+:|fix: )"
+CHECK_LINES = r"(round \d+:|recheck: |fix: )"
 
 
 def stream(sprint_id, label, cmd, cwd, show):
@@ -328,16 +328,36 @@ def plan(sprint_id, screens):
         return f"plan: reused ({len(parse_plan(out.read_text(encoding='utf-8')))} tasks; the sprint branch exists)"
     if out.exists():  # a draft written during the previous sprint's build (draft step)
         try:
-            return f"plan: draft reused ({len(plan_problems(out))} tasks)"
+            tasks = plan_problems(out)
         except Stop:
-            pass  # a bad draft: plan again
+            tasks = None  # a bad draft: plan again
+        if tasks:
+            missing_icons(sprint_id, out)
+            return f"plan: draft reused ({len(tasks)} tasks)"
     sr = runner()
     d, timed_out = claude_call(sprint_id, "plan", plan_prompt(sprint_id, screens, t, out.as_posix()), t["folder"],
                                PLAN_MODEL, PLAN_EFFORT, ["Read", "Glob", "Grep", "Write"], sr.ACCOUNT2,
                                rundir(sprint_id) / "plan.log", PLAN_MIN)
     if not out.exists() or out.stat().st_size < 500:
         raise Stop(f"plan: no plan written ({'timed out' if timed_out else d.get('result', '')[:200]})")
-    return f"plan: {len(plan_problems(out))} tasks"
+    tasks = plan_problems(out)
+    missing_icons(sprint_id, out)
+    return f"plan: {len(tasks)} tasks"
+
+
+def missing_icons(sprint_id, out):
+    """Stop when the plan names an icon `<name>` with no <app>/assets/icons/<name>.svg (B12b-1: the minus icon)."""
+    t = track_of(sprint_id)
+    names = dict.fromkeys(re.findall(r"\bicon `([\w-]+)`", out.read_text(encoding="utf-8"), re.I))
+    missing = [n for n in names if not (t["folder"] / t["app"] / "assets" / "icons" / f"{n}.svg").exists()]
+    icons_md = t["folder"] / "design" / t["design"] / "ICONS.md"
+    known = set(re.findall(r"^([a-z0-9-]+) <svg", icons_md.read_text(encoding="utf-8"), re.M)) if icons_md.exists() else set()
+    unknown = [n for n in missing if n not in known]
+    if unknown:  # the plan names an icon the design does not have
+        raise Stop(f"plan: icon not in the design: {', '.join(unknown)} (design/{t['design']}/ICONS.md); fix plan.md, "
+                   f"then run {sprint_id} --from plan")
+    # In ICONS.md but no SVG yet: the brief tells the worker to add `<name>.svg` from ICONS.md (no stop).
+    return missing
 
 
 def plan_problems(out):
@@ -465,6 +485,19 @@ def build(sprint_id, run=True):
             "Write the tests first for this task's ACs; run them and quote the failing line (red run); then write the "
             "code until VERIFY passes. Each test file stays under 250 lines. Golden task: run the test once with "
             "--update-goldens, then VERIFY. Design values come only from the design specs; never invent values.\n\n"
+            # B12b-1 (GPT 6 Luna): T1 passed its tests early, kept polishing in 75 small patches, hit the 150-step
+            # limit after 43 min and ended with nothing committed.
+            "Commit early: the moment VERIFY passes, stage your files by name and commit with the message above. A "
+            "task with no commit fails. Polish after that only with small extra commits, and stop when VERIFY "
+            "still passes. You have at most 150 steps: reach a passing VERIFY by about step 60. Edit with few, "
+            "complete changes per file (one patch per change, not line by line); re-read a file only when a patch "
+            "fails.\n\n"
+            # B12b-1: a feature test and the golden test both wrote 16-cart.png (they differ by a few pixels), and a
+            # missing icon SVG was replaced by a hand-drawn painter.
+            "A screen's golden (`expectScreenGolden` / `matchesGoldenFile`) is written only by the golden task's test "
+            f"file under {app}/test/screens/; never in a feature test. An icon named in ICONS.md with no file in "
+            f"{app}/assets/icons/: add `<name>.svg` with that icon's ICONS.md svg (no class / aria-hidden, add "
+            "xmlns), never draw an icon by hand.\n\n"
             f"Read first, in this order: docs/sprints/app-worker-lessons.md and docs/sprints/app-visual-lessons.md "
             f"(follow every rule), then the design specs in review/{sprint_id}/build/specs.md; the artboards are in "
             f"design/{t['design']}/screens/ if a detail is missing.\n\n"
@@ -490,7 +523,18 @@ def build(sprint_id, run=True):
     revert_generated(t)
     if res.returncode:
         raise Stop(f"build stopped (runner exit {res.returncode}); read {out / (sprint_id + '-runner.md')}")
+    failed = after_build_failures(out / f"{sprint_id}-runner.md")
+    if failed:  # B12b-1: the runner said DONE while the cart tests failed on a duplicate golden
+        raise Stop(f"build: after-build check failed: {failed[0]}")
     return f"build done: {[x['id'] for x in runner_tasks]}"
+
+
+def after_build_failures(runner_md):
+    """The commands of the `- FAIL:` lines in the runner summary's `## After-build checks` section."""
+    text = runner_md.read_text(encoding="utf-8") if runner_md.exists() else ""
+    section = re.split(r"^## After-build checks\s*$", text, maxsplit=1, flags=re.M)[1:]
+    section = re.split(r"^## ", section[0], maxsplit=1, flags=re.M)[0] if section else ""
+    return [m.group(1) for m in re.finditer(r"^- FAIL:\s*`([^`]+)`", section, re.M)]
 
 
 # ---------------------------------------------------------------- step 5-6: check and fix (pixel_review.py)
@@ -504,7 +548,12 @@ def golden_files(sprint_id):
     return files
 
 
-def check(sprint_id):
+def recheck(sprint_id):
+    """After a hand fix of a FAIL screen: re-shoot and let Opus review again, with no fixer (B12b-1)."""
+    return check(sprint_id, recheck=True)
+
+
+def check(sprint_id, recheck=False):
     t = track_of(sprint_id)
     folder = t["folder"]
     pngs = folder / "design" / t["design"] / "exports" / "png"
@@ -515,11 +564,14 @@ def check(sprint_id):
     shots = subprocess.run([sys.executable, "tools/review_shots.py", sprint_id, *files], cwd=folder,
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
     (rundir(sprint_id) / "shots-stdout.txt").write_text(shots.stdout + shots.stderr, encoding="utf-8")
-    res = stream(sprint_id, "check", [sys.executable, "tools/pixel_review.py", sprint_id, *files], folder, CHECK_LINES)
-    (rundir(sprint_id) / "check-stdout.txt").write_text(res.stdout + "\n--- stderr ---\n" + res.stderr, encoding="utf-8")
+    extra = ["--recheck"] if recheck else []  # no fixer; keeps the earlier round files (B12b-1)
+    res = stream(sprint_id, "check", [sys.executable, "tools/pixel_review.py", sprint_id, *files, *extra], folder,
+                 CHECK_LINES)
+    (rundir(sprint_id) / f"{'recheck' if recheck else 'check'}-stdout.txt").write_text(
+        res.stdout + "\n--- stderr ---\n" + res.stderr, encoding="utf-8")
     revert_generated(t)
     for line in res.stdout.splitlines():
-        if line.startswith("round "):
+        if line.startswith(("round ", "recheck: ")):
             record(sprint_id, "check", line)
     if res.returncode not in (0, 2):
         raise Stop(f"pixel_review failed (exit {res.returncode}); see review/{sprint_id}/check-stdout.txt")
@@ -873,6 +925,9 @@ def run(sprint_id, start="sync", drafting=True):
         current[0] = "baseline"
         problems = gate(sprint_id)
         if problems:
+            if any(p.endswith(" FAIL") for p in problems):  # a screen: fix it, Opus re-checks it, then resume
+                raise Stop("gate: " + "; ".join(problems) + f"\n  read review/{sprint_id}/<screen>-review.txt; after the "
+                           f"fix: python tools/autopixel.py recheck {sprint_id}") from None
             raise Stop("gate: " + "; ".join(problems))
         say(sprint_id, "gate | Opus verdicts | PASS")
         if todo("inspect"):
@@ -880,8 +935,9 @@ def run(sprint_id, start="sync", drafting=True):
         if todo("repair"):
             step("repair", repair, sprint_id)  # never stops the sprint: a rejected repair is reported, not raised
         step("close", close, sprint_id)
-    except Stop as exc:
-        raise Stop(f"{exc}\n  after the fix, continue: python tools/autopixel.py run {sprint_id} --from {current[0]}") from None
+    except Stop as exc:  # before the build there is no sprint branch for --from; a plain run reuses specs and plan
+        resume = f" --from {current[0]}" if current[0] not in ("sync", "spec", "plan") else ""
+        raise Stop(f"{exc}\n  after the fix, continue: python tools/autopixel.py run {sprint_id}{resume}") from None
     finally:
         for t in drafter:  # let the draft finish: the next run reuses it
             if t.is_alive():
@@ -894,7 +950,7 @@ def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["run", "next", "sync", "preflight", "spec", "plan", "build", "check", "gate",
-                                    "baseline", "inspect", "repair", "close"])
+                                    "baseline", "inspect", "repair", "close", "recheck"])
     ap.add_argument("ids", nargs="+", help="sprint id(s); for next: B or C")
     ap.add_argument("--no-run", action="store_true", help="build: write the briefs and runner plan only")
     ap.add_argument("--no-draft", action="store_true", help="run: do not draft the next sprint during the build")

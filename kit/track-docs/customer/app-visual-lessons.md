@@ -22,8 +22,8 @@ The B or C orchestrator updates it at each closure (`/run-pixel-sprint` step 8):
 15. On a long page, do not chase half-pixel line-height drift (19.5/22.5 px rounds differently in Flutter and Chrome): fix real defects (sizes, clips, fills) and accept a few px at the page end (B8a).
 16. `AppBottomSheet(bleedBody: true)` sized to the screen: the bleed `OverflowBox` needs `fit: OverflowBoxFit.deferToChild`, or the sheet fills the cap with empty white (B9a, fixed in the shared widget).
 17. Copy the artboard's markup, not the spec's guess: `.btn-reason` under Continue has no icon in 13c; open the HTML line before adding an icon (B9a).
-18. A flex label row's height follows the inherited line-height (1.5 body), so a 3 px shortfall in a label shifts every row under it (B9a).
-19. A text token (`AppText.footnote`, `.caption`) keeps its CSS letter spacing; when the artboard class sets none (`.btn-reason`), add `letterSpacing: 0` (B9b, C7 plans footer hint wrapped to 3 lines).
+18. A flex label row's height follows the inherited line-height (1.5 body), so a 3 px shortfall in a label shifts every row under it (B9a); a title token reused for a row whose CSS sets no line-height (`.sumrow--total` on `AppText.title3` 1.3) needs `height: AppText.body.height` (B12b-1).
+19. A text token (`AppText.footnote`, `.caption`) keeps its CSS letter spacing; when the artboard class sets none (`.btn-reason`), add `letterSpacing: 0` (B9b, C7 plans footer hint wrapped to 3 lines; B12b-1 `.sumrow__note` GST note on footnote).
 20. When a design-reader spec gives a px value that differs from `components.css` (`.badge--lg` 13 vs 15), build the CSS value and flag it; the reviewer measures the artboard (B10c).
 21. `.chip` sets no letter spacing: `AppChip` label uses `letterSpacing: 0`, or chip rows run 2-3 px wide and wrap early (C8).
 22. A Flutter `TextField` reserves ~3 px at the line end for the caret; `AppInputBox` area uses right padding 13 so text wraps where the browser does (C8).
@@ -76,3 +76,4 @@ One row per sprint, from `review/<sprint>/review-summary.md` ("First pass"). If 
 | C15 | 0/3 | 27, 28, 30 | DeepSeek-Flash high (Qoder); all PASS, 0.06%, 0.07%, 0.29% (text/edge drift), no fixer |
 | B12a-1 | 2/2 FAIL | 15, 15d | Haiku 5.5 high (manual trial; 12 px app bar title indent on both) |
 | B12a-2 | 1/2 FAIL | 15b, 15c | Muse Spark 1.3 Contributor xhigh |
+| B12b-1 | 1/1 FAIL | 16 | GPT 6 Luna high (Deep AI Code) |

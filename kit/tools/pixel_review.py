@@ -4,6 +4,8 @@ Usage (from the repo root, after review_shots.py built review/BN/):
     python tools/pixel_review.py BN <golden test files> [--fix-rounds 1]
     python tools/pixel_review.py BN <golden test files> --fix <screen> "<user note>"   (one fixer run on the
         user's note, then that screen is reviewed again)
+    python tools/pixel_review.py BN <golden test files> --recheck   (after a hand fix: review only, no fixer;
+        writes <name>-review-r<next>.txt and keeps the fix rounds in the summary)
 
 Golden test paths are relative to the app folder (the same list as review_shots.py, which also
 picks the app from the sprint id: B = customer_app/, C = restaurant_app/).
@@ -167,11 +169,17 @@ def fix(out, sprint, name, files, note=None):
               f"for each one too).\n\n"
               f"You have {FIX_MINUTES} minutes: the reviewer names the cause and file; fix it once; skip what needs a big "
               f"change. Never change tests' expectations to hide a difference, never `git add -A` or `.`, never push. "
+              f"Never change or loosen a test expectation to fit your layout (a range, a weaker matcher, a removed "
+              f"check); if a test disagrees with the artboard (other than the exact-value case below), say so and "
+              f"commit nothing (B12b-1). "
               f"When the code is fixed, finish with ONE shell call: `python tools/fix_finish.py {sprint} {name} {test} "
               f"<every file you changed, repo-relative>`. It formats, analyzes, refreshes the golden, runs the tests "
               f"that import your files and commits. If it prints FAILED, fix that and run it again. A unit test that "
               f"pins the exact old value you changed to match the design (B12a-2: a 20 px padding fixed to 12): update "
               f"that one expectation to the design value, add the test file to the command and name it in your reply. "
+              f"A missing icon (named in {design}/ICONS.md, no file in {app}/assets/icons/): add `<name>.svg` with "
+              f"its ICONS.md svg (drop class and aria-hidden, add xmlns) and pass it to the command; never draw an "
+              f"icon by hand (B12b-1). "
               f"Final reply: max 5 lines.")
     # GPT 6 Luna fixer (OpenCode cc-worker) in this track folder; the brief is a command-line argument (keep it short)
     import sprint_runner as sr
@@ -218,6 +226,10 @@ def main():
         i = args.index("--fix-rounds")
         rounds = int(args[i + 1])
         del args[i:i + 2]
+    recheck = "--recheck" in args  # autopixel recheck after a hand fix: no fixer, keep the earlier round files
+    if recheck:
+        args.remove("--recheck")
+        rounds = 0
     note = None
     if "--fix" in args:  # the user's `fix NN: <note>` at approval
         i = args.index("--fix")
@@ -241,9 +253,10 @@ def main():
         for name in todo:
             results[name] = (verdicts[name], rnd)
             src = out / f"{name}-review.txt"  # keep each round: the next round overwrites <name>-review.txt
+            n = len(list(out.glob(f"{name}-review-r*.txt"))) if recheck else rnd  # B12b-1: recheck overwrote r0
             if src.exists():
-                (out / f"{name}-review-r{rnd}.txt").write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
-            print(f"round {rnd}: {name} {verdicts[name]}", flush=True)
+                (out / f"{name}-review-r{n}.txt").write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+            print(f"{'recheck:' if recheck else f'round {rnd}:'} {name} {verdicts[name]}", flush=True)
         todo = [n for n in todo if results[n][0] == "FAIL"]
         if not todo or rnd == rounds:
             break
@@ -264,7 +277,7 @@ def main():
                            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
     # The first run of a sprint sets the first-pass score; later runs (after fixes) must not overwrite it.
     first_file = out / "first-pass.txt"
-    if not first_file.exists() and not note:
+    if not first_file.exists() and not note and not recheck:
         first_fails = sum(1 for _, r in results.values() if r > 0) + \
             sum(1 for v, r in results.values() if r == 0 and v == "FAIL")
         first_file.write_text(f"{first_fails}/{len(results)}\n", encoding="utf-8")
@@ -273,6 +286,10 @@ def main():
              f"First pass: {first} FAIL (copy to docs/sprints/app-visual-lessons.md → First-pass score)",
              f"Review loop time: {round((time.time() - t0) / 60)} min",
              "", "| Screen | Verdict | Fix rounds |", "|---|---|---|"]
+    if recheck:  # keep the automated fix rounds of the last check (B12b-1: the recheck reset them to 0)
+        old = (out / "review-summary.md").read_text(encoding="utf-8") if (out / "review-summary.md").exists() else ""
+        prev = dict(re.findall(r"^\|\s*(\S+)\s*\|\s*(?:PASS|FAIL)\s*\|\s*(\d+)", old, re.M))
+        results = {n: (v, f"{prev.get(n, '0')} + recheck") for n, (v, _) in results.items()}
     lines += [f"| {n} | {v} | {r} |" for n, (v, r) in results.items()]
     fails = [n for n, (v, _) in results.items() if v == "FAIL"]
     if fails:

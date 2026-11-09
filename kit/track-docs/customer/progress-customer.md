@@ -56,7 +56,7 @@ One B sprint open at a time. Split a big sprint with a letter (`B7a`, `B7b`); ne
 | [B11](../sprints/B11-profile-offline.md) | Profile, log out, delete account, no connection | 27, 27b, 27c, 32 | DeepSeek-Flash high (Qoder) | Closed |
 | [B12a-1](../sprints/B12a-1-takeaway-menu-loading.md) | Takeaway menu and its loading state (split of B12a: 4 screens exceed the 3-layout limit) | 15, 15d | Haiku 5.5 high (claude2) | Closed |
 | [B12a-2](../sprints/B12a-2-takeaway-item-sheet-clear-cart-dialog.md) | Item sheet and clear-cart dialog (split of B12a) | 15b, 15c | Muse Spark 1.3 xhigh (autopixel) | Closed |
-| B12b-1 | Cart (compact `.cline` stepper row, handoff §6; split of B12b: one screen per sprint, user decision 2026-11-09) | 16 | Pick at plan (demo 80%) | Planned |
+| [B12b-1](../sprints/B12b-1-cart-screen-16-cart-on-sample-data.md) | Cart (compact `.cline` stepper row, handoff §6; split of B12b: one screen per sprint, user decision 2026-11-09) | 16 | GPT 6 Luna high (autopixel) | Closed |
 | B12b-2 | Empty cart (split of B12b) | 16b | Pick at plan (demo 80%) | Planned |
 | B12b-3 | Long cart (split of B12b) | 16c | Pick at plan (demo 80%) | Planned |
 | B12c | Checkout & order sent | 17, 17b, 17c, 18 | Pick at plan (demo 80%) | Planned |

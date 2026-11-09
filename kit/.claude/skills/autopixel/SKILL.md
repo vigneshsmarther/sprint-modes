@@ -24,7 +24,7 @@ Track B / C version of `/autosprint` (user decision 2026-11-09). The sprint rule
 2. `python tools/autopixel.py next B` (or `C`): the next sprint id and its screens. Unclear range: ask once.
 3. ONE background command (`run_in_background: true`), from `D:\tablebooking`:
    `python tools/autopixel.py run <id> [<id> ...]`. Do not poll and do not read the per-call logs; wait for the notice.
-4. Report from the printed lines: each sprint's result, the inspector's two score lines (`<track>/review/<id>/inspect.md`), and the top driver fix. A `STOPPED <reason>` line: give the reason and what the user must decide. Its second line names the resume command, `run <id> --from <step>`: after the fix it runs only that step and the later ones (no new plan or Opus check). Without `--from`, specs and the plan are reused once the sprint branch exists.
+4. Report from the printed lines: each sprint's result, the inspector's two score lines (`<track>/review/<id>/inspect.md`), and the top driver fix. A `STOPPED <reason>` line: give the reason and what the user must decide. Its second line names the resume command, `run <id> --from <step>`: after the fix it runs only that step and the later ones (no new plan or Opus check). Without `--from`, specs and the plan are reused once the sprint branch exists. A screen still FAIL at the gate: read `review/<id>/<screen>-review.txt`, fix it, run `python tools/autopixel.py recheck <id>` (re-shoot + Opus review, no fixer), then `run <id> --from baseline`.
 5. Remind the user: the track branch is not pushed, and `main` gets it only at a Track A merge checkpoint, after asking.
 
 `run` does, per sprint: sync (`git merge main` into the track branch) -> preflight -> spec -> plan -> build -> check -> baseline (only when the full suite fails) -> gate -> inspect -> repair -> close. A single step: `python tools/autopixel.py <step> <id>`.
@@ -34,8 +34,9 @@ Track B / C version of `/autosprint` (user decision 2026-11-09). The sprint rule
 ## Gates and stops
 - Preflight: track folder on its track branch, a Planned row, the track's `tools/` equal to main's (else commit on main; `sync` merges them), runner worker `luna`, the claude2 folder, the `claude` and `opencode` CLIs, agent `cc-worker`, and, when a step uses a `deepai/` model, the Deep AI Code bridge (`http://127.0.0.1:8799/health`; the DeepAI Code app and `deepai_bridge.py` must run).
 - Spec: no spec after 2 tries: stop.
-- Plan: no plan, not 1 to 3 tasks, or the last task is not the golden task: stop.
-- Build: the runner stops a task after one retry (exit 2): stop.
+- Plan: no plan, not 1 to 3 tasks, the last task is not the golden task, or it names an icon that is not in the design's ICONS.md: stop. An icon in ICONS.md with no SVG yet is no stop: the worker adds the SVG from ICONS.md.
+- Build: the runner stops a task after one retry (exit 2), or an after-build check in `<id>-runner.md` is `- FAIL:` (B12b-1: a duplicate golden): stop; resume `--from build`.
+- Recheck (`recheck <id>`, after a hand fix): Opus only, no fixer; it writes the next free `<screen>-review-r<N>.txt` (earlier rounds kept), marks the summary `+ recheck` and logs `check: recheck: <screen> <VERDICT>` in models.txt.
 - Gate: every screen verdict PASS. If the full suite fails, `baseline` runs it on the sprint head and on its base commit (a temporary worktree); the gate passes only if every failing test also fails on the base. New failures: stop.
 - Close: the generated `pubspec.lock` / `analysis_options.yaml` are reverted when a tool rewrote them; the sprint file, progress row, ratings and lessons are committed by name on the sprint branch; `--no-ff` merge into the track branch with `[skip ci]`; a conflict aborts the merge and stops.
 

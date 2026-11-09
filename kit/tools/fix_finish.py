@@ -62,6 +62,15 @@ def main():
     unit_tests = sorted({str(t.relative_to(app)).replace("\\", "/") for t in (app / "test").rglob("*_test.dart")
                          if not t.is_relative_to(app / "test" / "shared")
                          and any(f"/{p}'" in t.read_text(encoding="utf-8") for p in libs)} - {test})
+    # B12b-1: a feature test that writes the same golden as the screen's golden test fails by a few pixels after
+    # every fix; say so, so the fixer removes the duplicate instead of retrying.
+    names = review_shots.golden_names([test])
+    dup = [u for u in unit_tests if any(f"/{n}.png'" in (app / u).read_text(encoding="utf-8")
+                                        or f"'{n}'" in (app / u).read_text(encoding="utf-8") for n in names)]
+    if dup:
+        print(f"FAILED: {', '.join(dup)} also writes the golden of {test}. Two tests writing one golden disagree by a "
+              f"few pixels. Remove that golden test case from the file outside test/screens/, then run this again.")
+        sys.exit(1)
     if unit_tests:
         run(f"flutter test --no-pub {' '.join(unit_tests)}", app, f"tests that import the changed files "
                                                                   f"{' '.join(unit_tests)}")

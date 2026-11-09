@@ -164,8 +164,43 @@ class PlanAndBuild(TrackFixture):
         brief = (self.rd() / "build" / "T1.md").read_text(encoding="utf-8")
         self.assertIn("review/B12a-2/build/specs.md", brief)  # specs by path: short command line
         self.assertNotIn("SPEC 15b", brief)
+        self.assertIn("the moment VERIFY passes", brief)  # B12b-1: commit before polishing
+        self.assertIn("never in a feature test", brief)  # B12b-1: one golden writer per screen
+        self.assertIn("never draw an icon by hand", brief)
         self.assertIn("SPEC 15b", (self.rd() / "build" / "specs.md").read_text(encoding="utf-8"))
         self.assertEqual(ap.golden_files("B12a-2"), ["test/screens/takeaway_sheet_golden_test.dart"])
+
+    def test_after_build_check_fail_stops_the_build(self):
+        (self.rd() / "spec").mkdir(parents=True)
+        (self.rd() / "spec" / "15b-item-sheet.md").write_text("SPEC 15b\n", encoding="utf-8")
+        (self.rd() / "plan.md").write_text(PLAN, encoding="utf-8")
+        md = self.rd() / "build" / "B12a-2-runner.md"
+        md.parent.mkdir(parents=True)
+        done = subprocess.CompletedProcess([], 0, "", "")
+        for line, stops in (("- FAIL: `flutter test --no-pub test/features/cart`\n  x", True),
+                            ("- pass: `flutter analyze`\n  ok", False)):
+            md.write_text(f"# runner\n## After-build checks\n- pass: `dart format .`\n{line}\n", encoding="utf-8")
+            with mock.patch.object(ap, "stream", return_value=done):
+                if stops:
+                    with self.assertRaises(ap.Stop) as cm:
+                        ap.build("B12a-2")
+                    self.assertEqual(str(cm.exception),
+                                     "build: after-build check failed: flutter test --no-pub test/features/cart")
+                else:
+                    self.assertIn("build done", ap.build("B12a-2"))
+
+    def test_plan_icon_not_in_the_design_stops_but_a_missing_svg_does_not(self):
+        self.rd().mkdir(parents=True)
+        out = self.rd() / "plan.md"
+        out.write_text(PLAN.replace("title `Butter chicken`", "minus icon `one-less-butter-chicken`"), encoding="utf-8")
+        icons_md = self.track / "design" / "customer" / "ICONS.md"
+        icons_md.write_text("add-address <svg/>\n", encoding="utf-8")
+        with self.assertRaises(ap.Stop) as cm:  # the plan names an icon the design does not have
+            ap.plan("B12a-2", ["15b-item-sheet"])
+        self.assertIn("plan: icon not in the design: one-less-butter-chicken", str(cm.exception))
+        # In ICONS.md but no SVG yet: no stop; the worker adds the SVG from ICONS.md (brief rule)
+        icons_md.write_text("one-less-butter-chicken <svg/>\n", encoding="utf-8")
+        self.assertIn("draft reused (2 tasks)", ap.plan("B12a-2", ["15b-item-sheet"]))
 
     def test_plan_prompt_asks_for_parent_overrides_and_icon_names(self):
         prompt = ap.plan_prompt("B12a-2", ["15b-item-sheet"], ap.track_of("B12a-2"), "out.md")
@@ -379,6 +414,45 @@ class RunLines(TrackFixture):
             ap.run("B12a-2", "baseline")
         self.assertIn("run B12a-2 --from baseline", str(cm.exception))
 
+    def test_screen_fail_names_recheck_then_resume(self):
+        import contextlib
+        import io
+        self.rd().mkdir(parents=True)
+        (self.rd() / "review-summary.md").write_text("| 16-cart | FAIL | 1 |\n", encoding="utf-8")
+        git(self.track, "branch", "sprint/B12a-2-x")
+        with mock.patch.object(ap, "check", return_value="check: some screens still FAIL"), \
+                contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ap.Stop) as cm:
+            ap.run("B12a-2", "check", drafting=False)
+        msg = str(cm.exception)
+        self.assertIn("python tools/autopixel.py recheck B12a-2", msg)
+        self.assertIn("run B12a-2 --from baseline", msg)
+
+    def test_recheck_runs_pixel_review_without_a_fixer(self):
+        with mock.patch.object(ap, "check", return_value="ok") as chk:
+            ap.recheck("B12a-2")
+        chk.assert_called_once_with("B12a-2", recheck=True)
+
+    def test_recheck_logs_each_screen_in_models_txt(self):
+        self.rd().mkdir(parents=True)
+        (self.rd() / "plan.md").write_text(PLAN, encoding="utf-8")
+        res = subprocess.CompletedProcess([], 0, "recheck: 16-cart PASS\n", "")
+        with mock.patch.object(ap, "stream", return_value=res) as st, \
+                mock.patch.object(ap.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")):
+            ap.check("B12a-2", recheck=True)
+        self.assertIn("--recheck", st.call_args[0][2])
+        last = (self.rd() / "models.txt").read_text(encoding="utf-8").splitlines()[-1]
+        self.assertTrue(last.endswith("check: recheck: 16-cart PASS"), last)
+
+    def test_stop_before_the_build_resumes_with_a_plain_run(self):
+        import contextlib
+        import io
+        with mock.patch.object(ap, "sync", return_value="ok"), mock.patch.object(ap, "preflight", return_value=[]), \
+                mock.patch.object(ap, "spec", return_value="ok"), \
+                mock.patch.object(ap, "plan", side_effect=ap.Stop("plan: missing icon asset: x")), \
+                contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ap.Stop) as cm:
+            ap.run("B12a-2", drafting=False)
+        self.assertTrue(str(cm.exception).endswith("python tools/autopixel.py run B12a-2"), str(cm.exception))
+
     def test_plan_is_reused_once_the_sprint_branch_exists(self):
         self.rd().mkdir(parents=True)
         (self.rd() / "plan.md").write_text(PLAN, encoding="utf-8")
@@ -453,6 +527,60 @@ class Draft(TrackFixture):
             self.assertEqual(d.call_count, calls)
             if drafting:
                 self.assertIn("B12a-2 draft next | draft: B12b specs and plan ready", out.getvalue())
+
+
+class PixelReview(unittest.TestCase):
+    """pixel_review.py with the reviewer, fixer, shots and git stubbed."""
+
+    def setUp(self):
+        import pixel_review as pr
+        self.pr = pr
+        self.tmp = Path(tempfile.mkdtemp())
+        self.out = self.tmp / "review" / "B12b-1"
+        self.out.mkdir(parents=True)
+
+    def test_recheck_writes_the_next_round_file_and_keeps_fix_rounds(self):
+        import io
+        pr, out = self.pr, self.out
+        (out / "16-cart-report.txt").write_text("report\n", encoding="utf-8")
+        (out / "16-cart-review-r0.txt").write_text("FAIL A\n", encoding="utf-8")
+        (out / "16-cart-review-r1.txt").write_text("FAIL B\n", encoding="utf-8")
+        (out / "first-pass.txt").write_text("1/1\n", encoding="utf-8")
+        (out / "review-summary.md").write_text("| Screen | Verdict | Fix rounds |\n|---|---|---|\n| 16-cart | FAIL | 1 |\n",
+                                               encoding="utf-8")
+
+        def review(o, sprint, names):
+            (o / "16-cart-review.txt").write_text("=== 16-cart\nVERDICT: PASS\n", encoding="utf-8")
+            return {"16-cart": "PASS"}
+        stdout = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        argv = ["pixel_review.py", "B12b-1", "test/screens/cart_golden_test.dart", "--recheck"]
+        with mock.patch.object(pr, "ROOT", self.tmp), mock.patch.object(pr, "review_all", side_effect=review), \
+                mock.patch.object(pr, "fix") as fix, mock.patch.object(pr, "git", return_value="abc"), \
+                mock.patch.object(pr.review_shots, "set_track"), \
+                mock.patch.object(pr.review_shots, "golden_names", return_value=["16-cart"]), \
+                mock.patch.object(pr.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")), \
+                mock.patch.object(sys, "argv", argv), mock.patch.object(sys, "stdout", stdout), \
+                self.assertRaises(SystemExit) as cm:
+            pr.main()
+        stdout.flush()
+        self.assertEqual(cm.exception.code, 0)
+        fix.assert_not_called()
+        self.assertIn("recheck: 16-cart PASS", stdout.buffer.getvalue().decode("utf-8"))
+        self.assertIn("VERDICT: PASS", (out / "16-cart-review-r2.txt").read_text(encoding="utf-8"))
+        self.assertEqual((out / "16-cart-review-r0.txt").read_text(encoding="utf-8"), "FAIL A\n")
+        self.assertEqual((out / "16-cart-review-r1.txt").read_text(encoding="utf-8"), "FAIL B\n")
+        self.assertIn("| 16-cart | PASS | 1 + recheck |", (out / "review-summary.md").read_text(encoding="utf-8"))
+
+    def test_fixer_prompt_forbids_loosened_tests_and_drawn_icons(self):
+        import sprint_runner as sr
+        with mock.patch.object(sr, "run_opencode", return_value=("", "", False)) as run, \
+                mock.patch.object(self.pr, "sprint_files", return_value=[]), \
+                mock.patch.object(self.pr, "test_file_of", return_value="test/screens/cart_golden_test.dart"):
+            self.pr.fix(self.out, "B12b-1", "16-cart", [], note="USER NOTE: x")
+        prompt = run.call_args[0][0][-1]
+        self.assertIn("Never change or loosen a test expectation to fit your layout", prompt)
+        self.assertIn("say so and commit nothing", prompt)
+        self.assertIn("never draw an icon by hand", prompt)
 
 
 class DeepAIBridge(unittest.TestCase):
