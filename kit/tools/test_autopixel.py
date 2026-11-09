@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -82,10 +83,10 @@ class SkillTable(unittest.TestCase):
         import pixel_review as pr
         import sprint_runner as sr
         self.assertEqual(ap.SPEC_MODEL, "opencode-go/beam-free#max")
-        self.assertEqual((ap.PLAN_MODEL, ap.PLAN_EFFORT), ("sonnet", "medium"))
-        self.assertEqual(sr.WORKERS[ap.BUILD_WORKER], {"kind": "claude", "model": "sonnet", "effort": "high", "account": sr.ACCOUNT2})
+        self.assertEqual(ap.PLAN_MODEL, "opencode-go/deepseek-v4.1-flash#high")
+        self.assertEqual(sr.WORKERS[ap.BUILD_WORKER]["model"], "opencode-go/beam-free#max")
         self.assertEqual((pr.REVIEW_MODEL, pr.REVIEW_EFFORT), ("opus", "high"))
-        self.assertEqual(pr.FIX_MODEL, "claude2:haiku#high")
+        self.assertEqual(pr.FIX_MODEL, "opencode-go/beam-free#max")
         self.assertEqual((ap.INSPECT_MODEL, ap.INSPECT_EFFORT), ("opus", "high"))
 
 
@@ -168,7 +169,7 @@ class PlanAndBuild(TrackFixture):
         sf = self.track / "docs" / "sprints" / "B12a-2-item-sheet-clear-cart.md"
         self.assertIn("## 1. Plan", sf.read_text(encoding="utf-8"))
         data = json.loads((self.rd() / "build" / "runner-plan.json").read_text(encoding="utf-8"))
-        self.assertEqual(data["worker"], "sonnet2high")
+        self.assertEqual(data["worker"], "beam")
         self.assertEqual(data["tasks"][1]["verify"],
                          "flutter test --no-pub --tags golden test/screens/takeaway_sheet_golden_test.dart")
         self.assertIn("customer_app/lib/features/takeaway/**", data["tasks"][0]["allowed"])
@@ -202,6 +203,29 @@ class PlanAndBuild(TrackFixture):
                                      "build: after-build check failed: flutter test --no-pub test/features/cart")
                 else:
                     self.assertIn("build done", ap.build("B12a-2"))
+
+    def test_worker_flag_is_logged_and_does_not_stop_the_build(self):
+        (self.rd() / "spec").mkdir(parents=True)
+        (self.rd() / "spec" / "15b-item-sheet.md").write_text("SPEC 15b\n", encoding="utf-8")
+        (self.rd() / "plan.md").write_text(PLAN, encoding="utf-8")
+        md = self.rd() / "build" / "B12a-2-runner.md"
+        md.parent.mkdir(parents=True)
+        test = self.track / "customer_app" / "test" / "features" / "takeaway" / "item_sheet_test.dart"
+        test.parent.mkdir(parents=True)
+        test.write_text("testWidgets('AC-B12a-2.1 title', ...);\n", encoding="utf-8")
+        md.write_text("# runner\n\n## Worker reports\n### T1\nAll 9 tests pass. One AC could not be met as written: "
+                      "AC-17.4 says seven slots start at x < 402; five do. The Plan's AC needs correcting.\n"
+                      "### T2\nAll pass.\n### T3\nGolden written; ACs all pass.\n\n"
+                      "## After-build checks\n- pass: `flutter analyze`\n", encoding="utf-8")
+        with mock.patch.object(ap, "stream", return_value=subprocess.CompletedProcess([], 0, "", "")):
+            self.assertIn("build done", ap.build("B12a-2"))
+        text = md.read_text(encoding="utf-8")
+        flags = re.findall(r"^- FLAG: (T\d+): (.*)$", text, re.M)
+        self.assertEqual([k for k, _ in flags], ["T1"])
+        self.assertIn("One AC could not be met as written", flags[0][1])
+        self.assertIn("The Plan's AC needs correcting.", flags[0][1])
+        self.assertTrue(text.split("## After-build checks")[1].rstrip().endswith("needs correcting."))
+        self.assertIn(" build: flag T1\n", (self.rd() / "models.txt").read_text(encoding="utf-8"))
 
     def test_expand_acs(self):
         self.assertEqual(ap.expand_acs("AC-16C.1 to AC-16C.3, AC-16C.7"), ["AC-16C.1", "AC-16C.2", "AC-16C.3", "AC-16C.7"])
@@ -305,7 +329,7 @@ class PlanAndBuild(TrackFixture):
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(PLAN.split("### T2")[0] + "x" * 600, encoding="utf-8")
             return {}, False
-        with mock.patch.object(ap, "claude_call", side_effect=fake_claude):
+        with mock.patch.object(ap, "opencode_call", side_effect=fake_claude):
             with self.assertRaises(ap.Stop):
                 ap.plan("B12a-2", ["15b-item-sheet"])
 
@@ -333,6 +357,8 @@ class GateAndClose(TrackFixture):
         (self.rd() / "review-summary.md").write_text(self.SUMMARY.format(v="PASS"), encoding="utf-8")
         (self.rd() / "inspect.md").write_text("Driver: 7/10 — gate path\nBuilder: 8/10 — none\n", encoding="utf-8")
         (self.track / "customer_app" / "pubspec.lock").write_text("lock 2\n", encoding="utf-8")  # a tool rewrite
+        (self.rd() / "build" / "B12a-2-runner.md").write_text(
+            "# runner\n## After-build checks\n- FLAG: T1: The Plan's AC needs correcting.\n", encoding="utf-8")
         print(ap.close("B12a-2"))
         run = lambda *a: subprocess.run(["git", *a], cwd=self.track, capture_output=True, text=True).stdout
         self.assertEqual(run("branch", "--show-current").strip(), "track/customer-ui")
@@ -342,9 +368,11 @@ class GateAndClose(TrackFixture):
         self.assertIn("**Status:** Closed", sf)
         self.assertIn("Driver 7/10", sf)
         self.assertIn("Driver repair (Opus): not run", sf)
+        self.assertIn("## 5. Closure (Orchestrator)\n", sf)
+        self.assertIn("- FLAG: T1: The Plan's AC needs correcting.\n", sf.split("## 5. Closure")[1])  # B12c-1
         progress = (self.track / "docs" / "plan" / "progress-customer.md").read_text(encoding="utf-8")
         self.assertIn("| [B12a-2](../sprints/B12a-2-item-sheet-clear-cart.md) |", progress)
-        self.assertIn("| Sonnet 5.5 high claude2 (autopixel) | Closed |", progress)
+        self.assertIn("| Beam Free max (autopixel) | Closed |", progress)
         self.assertIn("| B12a-2 | 8 | 7 |", (self.track / "docs" / "sprints" / "autopixel-ratings.md").read_text(encoding="utf-8"))
         self.assertEqual(ap.next_sprint("B")[0], "B12b")
 
@@ -476,7 +504,7 @@ class RunLines(TrackFixture):
             ap.run("B12a-2")
         text = out.getvalue()
         self.assertRegex(text, r"\d\d:\d\d B12a-2 spec \| Beam Free max \(OpenCode\) \.\.\.")
-        self.assertRegex(text, r"\d\d:\d\d B12a-2 build \| Sonnet 5.5 high \(claude2\)")
+        self.assertRegex(text, r"\d\d:\d\d B12a-2 build \| Beam Free max \(OpenCode\)")
         self.assertRegex(text, r"B12a-2 plan \| \d+ min \| plan ok")
         self.assertIn("B12a-2 repair | Opus 5.5 high (claude) ...", text)
         self.assertIn("B12a-2 gate | Opus verdicts | PASS", text)
@@ -539,6 +567,29 @@ class RunLines(TrackFixture):
         last = (self.rd() / "models.txt").read_text(encoding="utf-8").splitlines()[-1]
         self.assertTrue(last.endswith("check: recheck: 16-cart PASS"), last)
 
+    def test_check_logs_each_reviewer_and_fixer_model(self):
+        d = self.rd()
+        d.mkdir(parents=True)
+        (d / "17-checkout-review-r0.txt").write_text(
+            "=== 17-checkout\nVERDICT: FAIL\n[reviewer claude-opus-5-5: 3.1 min, 9 turns]\n", encoding="utf-8")
+        (d / "17-checkout-fix.txt").write_text(
+            "Fixed the gap.\n[fixer 17-checkout haiku high (claude2) claude-haiku-5-5: 1.2 min, 7 turns]\n", encoding="utf-8")
+        (d / "17-checkout-review-r1.txt").write_text(
+            "=== 17-checkout\nVERDICT: PASS\n[reviewer claude-opus-5-5 (claude): 2.0 min, 5 turns]\n", encoding="utf-8")
+        (d / "16-cart-review-r0.txt").write_text("VERDICT: PASS\nREASON: images match.\n", encoding="utf-8")  # no call
+        self.assertEqual(ap.review_model_calls(d), [
+            ("check", "round 0 reviewer 17-checkout -> claude-opus-5-5"),
+            ("fix", "17-checkout haiku high (claude2) -> claude-haiku-5-5"),
+            ("check", "round 1 reviewer 17-checkout -> claude-opus-5-5")])
+        self.assertEqual(ap.review_model_calls(d, since=datetime.now().timestamp() + 60), [])  # older runs' files
+        (d / "plan.md").write_text(PLAN, encoding="utf-8")
+        res = subprocess.CompletedProcess([], 0, "round 0: 17-checkout FAIL\n", "")
+        with mock.patch.object(ap, "stream", return_value=res), mock.patch.object(ap, "review_model_calls",
+                                                                                  return_value=[("fix", "x -> m")]), \
+                mock.patch.object(ap.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")):
+            ap.check("B12a-2")
+        self.assertTrue((d / "models.txt").read_text(encoding="utf-8").endswith(" fix: x -> m\n"))
+
     def test_stop_before_the_build_resumes_with_a_plain_run(self):
         import contextlib
         import io
@@ -553,7 +604,7 @@ class RunLines(TrackFixture):
         self.rd().mkdir(parents=True)
         (self.rd() / "plan.md").write_text(PLAN, encoding="utf-8")
         git(self.track, "branch", "sprint/B12a-2-x")
-        with mock.patch.object(ap, "claude_call") as call:
+        with mock.patch.object(ap, "opencode_call") as call:
             self.assertIn("reused", ap.plan("B12a-2", ["15b-item-sheet"]))
             call.assert_not_called()
 
@@ -593,7 +644,7 @@ class Draft(TrackFixture):
     def test_plan_reuses_a_valid_draft_and_replans_a_bad_one(self):
         self.rd().mkdir(parents=True)
         (self.rd() / "plan.md").write_text(PLAN, encoding="utf-8")
-        with mock.patch.object(ap, "claude_call") as call:
+        with mock.patch.object(ap, "opencode_call") as call:
             self.assertIn("draft reused (2 tasks)", ap.plan("B12a-2", ["15b-item-sheet"]))
             call.assert_not_called()
         (self.rd() / "plan.md").write_text(PLAN.split("### T2")[0], encoding="utf-8")  # no golden task
@@ -601,7 +652,7 @@ class Draft(TrackFixture):
         def replan(*a, **k):
             (self.rd() / "plan.md").write_text(PLAN, encoding="utf-8")
             return {}, False
-        with mock.patch.object(ap, "claude_call", side_effect=replan) as call:
+        with mock.patch.object(ap, "opencode_call", side_effect=replan) as call:
             self.assertEqual(ap.plan("B12a-2", ["15b-item-sheet"]), "plan: 2 tasks")
             call.assert_called_once()
         models = (self.rd() / "models.txt").read_text(encoding="utf-8")
@@ -612,7 +663,7 @@ class Draft(TrackFixture):
         self.rd().mkdir(parents=True)
         four = PLAN.replace("### T2", "### T2 — a\n\n### T3 — b\n\n### T4")
         (self.rd() / "plan.md").write_text(four, encoding="utf-8")
-        with mock.patch.object(ap, "claude_call", side_effect=ap.Stop("stop here")):
+        with mock.patch.object(ap, "opencode_call", side_effect=ap.Stop("stop here")):
             with self.assertRaises(ap.Stop):
                 ap.plan("B12a-2", ["15b-item-sheet"])
         self.assertIn("plan: draft rejected: plan has 4 tasks: need 1 to 3",
@@ -689,16 +740,28 @@ class PixelReview(unittest.TestCase):
         self.assertEqual((out / "16-cart-review-r0.txt").read_text(encoding="utf-8"), "FAIL A\n")
         self.assertEqual((out / "16-cart-review-r1.txt").read_text(encoding="utf-8"), "FAIL B\n")
         self.assertIn("| 16-cart | PASS | 1 + recheck |", (out / "review-summary.md").read_text(encoding="utf-8"))
+        self.assertIn("\nModel use:\n", (out / "review-summary.md").read_text(encoding="utf-8"))  # B12c-1
+        self.assertNotIn("Main Claude account", (out / "review-summary.md").read_text(encoding="utf-8"))
+
+    def test_usage_line_names_the_account(self):
+        reply = json.dumps({"result": "ok", "modelUsage": {"claude-opus-5-5": {}}, "duration_ms": 60000, "num_turns": 3})
+        done = subprocess.CompletedProcess([], 0, reply, "")
+        with mock.patch.object(self.pr.subprocess, "run", return_value=done), mock.patch.object(self.pr, "USAGE", []) as u:
+            self.pr.claude_run("p", self.out / "r.log", "opus", "high", [], 1, "reviewer")
+            self.pr.claude_run("p", self.out / "f.log", "haiku", "high", [], 1, "fixer 16-cart haiku high (claude2)",
+                               account="C:/claude2")
+        self.assertTrue(u[0].startswith("reviewer claude-opus-5-5 (claude): 1.0 min"), u[0])
+        self.assertTrue(u[1].startswith("fixer 16-cart haiku high (claude2) claude-opus-5-5: "), u[1])
 
     def test_fixer_prompt_forbids_loosened_tests_and_drawn_icons(self):
         import sprint_runner as sr
-        with mock.patch.object(self.pr, "claude_run", return_value=("done", False)) as run, \
+        with mock.patch.object(sr, "run_opencode", return_value=("", "", False)) as run, \
                 mock.patch.object(self.pr, "sprint_files", return_value=[]), \
                 mock.patch.object(self.pr, "test_file_of", return_value="test/screens/cart_golden_test.dart"):
             self.pr.fix(self.out, "B12b-1", "16-cart", [], note="USER NOTE: x")
-        prompt = run.call_args[0][0]
-        self.assertEqual(run.call_args[0][2:4], ("haiku", "high"))  # 2026-11-10: Haiku 5.5 high fixer on claude2
-        self.assertEqual(run.call_args.kwargs["account"], sr.ACCOUNT2)
+        args = run.call_args[0][0]
+        prompt = args[-1]
+        self.assertIn("opencode-go/beam-free#max", args)  # 2026-11-10: Beam Free max fixer in OpenCode
         self.assertIn("Never change or loosen a test expectation to fit your layout", prompt)
         self.assertIn("say so and commit nothing", prompt)
         self.assertIn("never draw an icon by hand", prompt)

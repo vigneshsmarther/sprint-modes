@@ -18,7 +18,7 @@ Per round:
    rules in docs/sprints/app-visual-review.md: it reads the side-by-side cut images and the reports
    and writes findings with their cause and file. Saves review/BN/<name>-review.txt.
    (Until B7c: one DeepSeek session per screen; it listed noise and missed real defects.)
-2. For each FAIL, a Haiku 5.5 high fixer on claude2 (`claude -p`, 2026-11-10; was GPT 6 Luna, before that DeepSeek) (OpenCode cc-worker, FIX_MINUTES cap; /autopixel,
+2. For each FAIL, a Beam Free max fixer (2026-11-10; was Haiku high on claude2, GPT 6 Luna, DeepSeek) (OpenCode cc-worker, FIX_MINUTES cap; /autopixel,
    2026-11-09; was Sonnet high) fixes the findings,
    refreshes the screen's golden and commits `BN: fix <name>`. Fixers run one at a time (one git
    index), and no new fixer starts after FIX_BUDGET_MIN; the rest is left to the orchestrator. A
@@ -47,8 +47,8 @@ import review_shots  # noqa: E402
 
 CLAUDE = str(Path.home() / ".local" / "bin" / "claude.exe")
 REVIEW_MODEL, REVIEW_EFFORT = "opus", "high"  # user decision (2026-11-09, /autopixel): Opus 5.5 high checks
-# user decision (2026-11-10): Haiku 5.5 high on claude2 ($20), `claude -p`; was GPT 6 Luna (B12b-1 fixer 2/10), DeepSeek
-FIX_MODEL = "claude2:haiku#high"
+# FIX_MODEL `claude2:<model>#<effort>` runs `claude -p` on claude2 (Haiku used it until 2026-11-10); else OpenCode
+FIX_MODEL = "opencode-go/beam-free#max"  # 2026-11-10: Beam Free max, OpenCode (spare claude2); was Haiku high on claude2
 FIX_TOOLS = ["Read", "Edit", "Write", "Glob", "Grep", "Bash(python tools/fix_finish.py:*)", "Bash(git status:*)",
              "Bash(git diff:*)"]
 REVIEW_TOOLS = ["Read", "Glob", "Grep"]
@@ -82,7 +82,7 @@ def claude_run(prompt, log, model, effort, tools, minutes, role, account=None):
         USAGE.append(f"{role}: no result ({'timed out' if timed_out else 'error'})")
         return err.strip()[-500:], timed_out
     u = d.get("usage") or {}
-    usage = (f"{role} {'/'.join(d.get('modelUsage') or {})}: {round(d.get('duration_ms', 0) / 60000, 1)} min, "
+    usage = (f"{role} {'/'.join(d.get('modelUsage') or {})}{'' if account else ' (claude)'}: {round(d.get('duration_ms', 0) / 60000, 1)} min, "
              f"{d.get('num_turns')} turns, in {u.get('input_tokens', 0)}, out {u.get('output_tokens', 0)}, "
              f"cache read {u.get('cache_read_input_tokens', 0)}, cache write {u.get('cache_creation_input_tokens', 0)}")
     USAGE.append(usage)
@@ -275,7 +275,7 @@ def main():
             if time.time() - fix_start > FIX_BUDGET_MIN * 60:
                 for_orchestrator.append(f"{name} (fix budget of {FIX_BUDGET_MIN} min used)")
             else:
-                print(f"fix: {name} started (Haiku 5.5 high, claude2)", flush=True)
+                print(f"fix: {name} started ({FIX_MODEL})", flush=True)
                 fix(out, sprint, name, files)
                 print(f"fix: {name} done", flush=True)
                 fixed.append(name)
@@ -313,7 +313,7 @@ def main():
         lines += ["", f"Full test suite after the fixes: {'pass' if suite.returncode == 0 else 'FAIL'}"]
         if suite.returncode:
             lines += suite_excerpt(suite.stdout)
-    lines += ["", "Main Claude account ($200) use:"] + [f"- {u}" for u in USAGE or ["none (no screen needed a model)"]]
+    lines += ["", "Model use:"] +[f"- {u}" for u in USAGE or ["none (no screen needed a model)"]]
     (out / "review-summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
     print(shots[shots.find("## Review screenshots"):] if "## Review screenshots" in shots else shots[-1500:])

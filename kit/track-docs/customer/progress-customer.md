@@ -59,7 +59,7 @@ One B sprint open at a time. Split a big sprint with a letter (`B7a`, `B7b`); ne
 | [B12b-1](../sprints/B12b-1-cart-screen-16-cart-on-sample-data.md) | Cart (compact `.cline` stepper row, handoff §6; split of B12b: one screen per sprint, user decision 2026-11-09) | 16 | GPT 6 Luna high (autopixel) | Closed |
 | [B12b-2](../sprints/B12b-2-empty-cart-screen-16b-cart-empty-on-samp.md) | Empty cart (split of B12b) | 16b | Haiku 5.5 high claude2 (autopixel) | Closed |
 | [B12b-3](../sprints/B12b-3-long-cart-screen-16c-cart-long-on-sample.md) | Long cart (split of B12b) | 16c | Haiku 5.5 high claude2 (autopixel) | Closed |
-| B12c-1 | Checkout (split of B12c: one screen per sprint, user decision 2026-11-09) | 17 | Pick at plan (demo 80%) | Planned |
+| [B12c-1](../sprints/B12c-1-checkout-screen-17-on-sample-data.md) | Checkout (split of B12c: one screen per sprint, user decision 2026-11-09) | 17 | Sonnet 5.5 high claude2 (autopixel) | Closed |
 | B12c-2 | Checkout: item unavailable (split of B12c) | 17b | Pick at plan (demo 80%) | Planned |
 | B12c-3 | Checkout: no pickup slots (split of B12c) | 17c | Pick at plan (demo 80%) | Planned |
 | B12c-4 | Order placed (split of B12c) | 18 | Pick at plan (demo 80%) | Planned |

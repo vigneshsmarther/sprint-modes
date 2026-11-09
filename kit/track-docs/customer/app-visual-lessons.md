@@ -16,7 +16,7 @@ The B or C orchestrator updates it at each closure (`/run-pixel-sprint` step 8):
 9. A `%` width inside a padded rail (`.offer`, `.skel-offer`: `calc(100% - --offer-peek)`) is a share of the rail's track (screen − 2 × `--gutter`), not of the screen: the next slide must peek at the right edge as in the artboard (B7a).
 10. Fixer: if you reach your step limit before a fix is tested, commit nothing and say "no fix"; never blame the design export without checking its date against the HTML (B7a).
 11. An inline flex child with no `flex-grow` in the CSS (`.rcard__cuisine`) is `Flexible`, not `Expanded`: the next item follows it instead of sitting at the edge (B7a).
-12. A CSS container `gap` sits between every pair of children: count them all, also the last one before the foot (`.rcard__body`, B7a).
+12. A CSS container `gap` sits between every pair of children: count them all, also the last one before the foot (`.rcard__body`, B7a); take each gap from the element's real parent in the HTML, not the spec's grouping: a `.slots` rail that is a sibling of its heading's `.section` gets `.screen__body`'s `--gap-section` 32, not the section's 12 (B12c-1).
 13. CSS `linear-gradient(135deg)` is a 45° line of length `(w+h)/√2` through the centre; use a `GradientTransform`, not `topLeft`→`bottomRight` (B7a).
 14. A foot button takes every rule of its parent selector: `flex: 1` (`.btn--primary` next to a text button) is `block: true` and always gets a callback, or it renders disabled (B7e); `.sheet-panel__foot > .btn--primary { padding: 6px 12px }` replaces the 20 px `.btn` side padding, so pass `AppButton(padding:)` or a split label/price sits 8 px inward (B12a-2).
 15. On a long page, do not chase half-pixel line-height drift (19.5/22.5 px rounds differently in Flutter and Chrome): fix real defects (sizes, clips, fills) and accept a few px at the page end (B8a).
@@ -79,3 +79,4 @@ One row per sprint, from `review/<sprint>/review-summary.md` ("First pass"). If 
 | B12b-1 | 1/1 FAIL | 16 | GPT 6 Luna high (Deep AI Code) |
 | B12b-2 | 0/1 FAIL | 16b | Haiku 5.5 high (claude2) |
 | B12b-3 | 0/1 FAIL | 16c | Haiku 5.5 high (claude2) |
+| B12c-1 | 1/1 FAIL | 17 | Sonnet 5.5 high (claude2) |

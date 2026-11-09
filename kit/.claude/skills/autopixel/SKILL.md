@@ -1,6 +1,6 @@
 ---
 name: autopixel
-description: Run Track B (Customer app) or Track C (Restaurant app) Pixel sprints end to end without manual approval - HTML design to Flutter screens on sample data. tools/autopixel.py drives every step. Beam Free max writes the specs, Sonnet 5.5 medium (claude2) plans, Sonnet 5.5 high (claude2) builds, Opus 5.5 high checks, Haiku 5.5 high (claude2) fixes, Opus 5.5 high inspects and rates; Opus 5.5 high applies the inspector's driver fixes (tested, merged into main locally); the gate approves and the driver merges the sprint into the track branch (never main, never pushed). Use when the user says /autopixel <id> [<id>...] or /autopixel next B|C.
+description: Run Track B (Customer app) or Track C (Restaurant app) Pixel sprints end to end without manual approval - HTML design to Flutter screens on sample data. tools/autopixel.py drives every step. Beam Free max writes the specs, DeepSeek V4.1 Flash high plans, Beam Free max builds, Opus 5.5 high checks, Beam Free max fixes (all OpenCode, sparing claude2), Opus 5.5 high inspects and rates; Opus 5.5 high applies the inspector's driver fixes (tested, merged into main locally); the gate approves and the driver merges the sprint into the track branch (never main, never pushed). Use when the user says /autopixel <id> [<id>...] or /autopixel next B|C.
 ---
 
 # /autopixel <sprint id> [<sprint id> ...]
@@ -12,10 +12,10 @@ Track B / C version of `/autosprint` (user decision 2026-11-09). The sprint rule
 |---|---|---|---|---|
 | 1 | Find, sync, preflight | Sonnet 5.5 medium (this session; no model call) | `next`, `sync`, `preflight` | claude2 ($20) |
 | 2 | Spec, one per screen | Beam Free max (`opencode-go/beam-free#max`, agent `cc-worker`) | `spec` | OpenCode |
-| 3 | Plan (1 to 3 tasks, golden task last) | Sonnet 5.5 medium (`claude -p`) | `plan` | claude2 ($20) |
-| 4 | Build, one session per task | Sonnet 5.5 high (runner worker `sonnet2high`; 2026-11-10, was Haiku 5.5 high, GPT 6 Luna) | `build` | claude2 ($20) |
+| 3 | Plan (1 to 3 tasks, golden task last) | DeepSeek V4.1 Flash high (`opencode-go/deepseek-v4.1-flash#high`, `cc-worker`; was Sonnet 5.5 medium on claude2) | `plan` | OpenCode |
+| 4 | Build, one session per task | Beam Free max (runner worker `beam`; 2026-11-10, was Sonnet 5.5 high, Haiku 5.5 high, GPT 6 Luna) | `build` | OpenCode |
 | 5 | Check: screen diffs and findings | Opus 5.5 high (`tools/pixel_review.py`) | `check` | claude ($200) |
-| 6 | Fix: failed screens, one round; `fix_finish.py` also runs the tests that import the changed files | Haiku 5.5 high (`claude -p`, in `pixel_review.py`) | `check` | claude2 ($20) |
+| 6 | Fix: failed screens, one round; `fix_finish.py` also runs the tests that import the changed files | Beam Free max (`cc-worker`, in `pixel_review.py`; was Haiku 5.5 high on claude2) | `check` | OpenCode |
 | 7 | Approve: every verdict PASS, suite green or only pre-existing failures | Opus 5.5 high verdicts (no new call) | `gate`, `baseline` | — |
 | 8 | Close: rate steps, builder and driver; add lessons; fix the driver; Closure; merge | Opus 5.5 high inspector and repairer, then the driver | `inspect`, `repair`, `close` | claude ($200) |
 
@@ -29,21 +29,21 @@ Track B / C version of `/autosprint` (user decision 2026-11-09). The sprint rule
 
 `run` does, per sprint: sync (`git merge main` into the track branch) -> preflight -> spec -> plan -> build -> check -> baseline (only when the full suite fails) -> gate -> inspect -> repair -> close. A single step: `python tools/autopixel.py <step> <id>`.
 
-**Draft (like /autosprint's drafter, user decision 2026-11-09):** when the build starts, a background thread drafts the next sprint: the first row after this one in the progress file that is not Closed. Beam Free max writes its specs and Sonnet 5.5 medium (claude2) its plan, into `review/<next id>/`. The next run reuses them (the plan only when it still passes the plan rules; else it plans again). models.txt logs `plan: draft reused` or `plan: draft rejected: <rule>`; the draft thread's calls are tagged `(draft)`. A draft never stops the running sprint; the run waits for it before it ends. Turn it off with `--no-draft`.
+**Draft (like /autosprint's drafter, user decision 2026-11-09):** when the build starts, a background thread drafts the next sprint: the first row after this one in the progress file that is not Closed. Beam Free max writes its specs and DeepSeek V4.1 Flash high its plan, into `review/<next id>/`. The next run reuses them (the plan only when it still passes the plan rules; else it plans again). models.txt logs `plan: draft reused` or `plan: draft rejected: <rule>`; the draft thread's calls are tagged `(draft)`. A draft never stops the running sprint; the run waits for it before it ends. Turn it off with `--no-draft`.
 
 ## Gates and stops
-- Preflight: track folder on its track branch, a Planned row, the track's `tools/` equal to main's (else commit on main; `sync` merges them), runner worker `sonnet2high`, the claude2 folder, at most 3 screens on the row (else split it: `<id>-1`, `<id>-2`), the `claude` and `opencode` CLIs, agent `cc-worker`, and, when a step uses a `deepai/` model, the Deep AI Code bridge (`http://127.0.0.1:8799/health`; the DeepAI Code app and `deepai_bridge.py` must run).
+- Preflight: track folder on its track branch, a Planned row, the track's `tools/` equal to main's (else commit on main; `sync` merges them), runner worker `beam`, the claude2 folder, at most 3 screens on the row (else split it: `<id>-1`, `<id>-2`), the `claude` and `opencode` CLIs, agent `cc-worker`, and, when a step uses a `deepai/` model, the Deep AI Code bridge (`http://127.0.0.1:8799/health`; the DeepAI Code app and `deepai_bridge.py` must run).
 - Spec: no spec after 2 tries: stop.
 - Plan (prompt): a task's title names everything its `ACs:` line covers, and its test file names each of those AC ids.
 - Plan: no plan, not 1 to 3 tasks, the last task is not the golden task, or it names an icon that is not in the design's ICONS.md: stop. An icon in ICONS.md with no SVG yet is no stop: the worker adds the SVG from ICONS.md.
-- Build: the runner stops a task after one retry (exit 2), or an after-build check in `<id>-runner.md` is `- FAIL:` (B12b-1: a duplicate golden): stop; resume `--from build`.
+- Build: the runner stops a task after one retry (exit 2), or an after-build check in `<id>-runner.md` is `- FAIL:` (B12b-1: a duplicate golden): stop; resume `--from build`. A worker report that says an AC `could not be met`, `needs correcting` or is wrong/incorrect adds `- FLAG: <task>: <sentences>` to `<id>-runner.md` and `build: flag <task>` to models.txt; a FLAG never stops, and `close` copies it into the Closure (B12c-1).
 - AC coverage (after the build, B12b-3): each task's `- ACs:` line is expanded (`AC-16C.1 to AC-16C.15` -> .1 ... .15) and every id must appear in its `- Test file:`; missing ids append `- FAIL: ac coverage <task>: <ids>` to `<id>-runner.md` and the run stops; add the tests, then resume `--from build`. The brief also forbids widening a test tolerance beyond the AC or spec value.
 - Recheck (`recheck <id>`, after a hand fix): Opus only, no fixer; it writes the next free `<screen>-review-r<N>.txt` (earlier rounds kept), marks the summary `+ recheck` and logs `check: recheck: <screen> <VERDICT>` in models.txt.
 - Gate: every screen verdict PASS. If the full suite fails, `baseline` runs it on the sprint head and on its base commit (a temporary worktree); the gate passes only if every failing test also fails on the base. New failures: stop.
 - Close: the generated `pubspec.lock` / `analysis_options.yaml` are reverted when a tool rewrote them; the sprint file, progress row, ratings and lessons are committed by name on the sprint branch; `--no-ff` merge into the track branch with `[skip ci]`; a conflict aborts the merge and stops.
 
 ## Outputs
-- `<track>/review/<id>/`: `models.txt` (every model call with the model the provider reports), `spec/`, `plan.md`, `build/` (briefs, `specs.md`, runner plan and summary), the pixel review files, `baseline.txt`, `inspect.md`.
+- `<track>/review/<id>/`: `models.txt` (every model call with the model the provider reports; `check` adds `check: round <N> reviewer <screen> -> <model>` and `fix: <screen> <label> -> <model>` from the reply trailers, B12c-1), `spec/`, `plan.md`, `build/` (briefs, `specs.md`, runner plan and summary), the pixel review files (`review-summary.md` ends with `Model use:`, one line per call with its account), `baseline.txt`, `inspect.md`.
 - `docs/sprints/<id>-<name>.md`: the sprint file (Plan, Handoff, Report, Review, Closure).
 - `docs/sprints/autopixel-ratings.md`: one row per sprint (builder and driver scores from the inspector, main miss, driver gap).
 - Lessons: the inspector adds or merges at most 3 one-line rules in `app-worker-lessons.md` / `app-visual-lessons.md`.

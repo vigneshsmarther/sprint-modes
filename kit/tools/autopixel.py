@@ -3,10 +3,10 @@
 Models (user decision 2026-11-09; .claude/skills/autopixel/SKILL.md):
   1 find, sync     no model                                   next, sync, preflight
   2 spec           Beam Free max (OpenCode, cc-worker)        spec
-  3 plan           Sonnet 5.5 medium (claude2, $20)           plan
-  4 build          Sonnet 5.5 high (runner, claude2 $20)      build
+  3 plan           DeepSeek V4.1 Flash high (OpenCode Go)     plan
+  4 build          Beam Free max (runner, OpenCode Go)        build
   5 check          Opus 5.5 high (claude, $200)               check (tools/pixel_review.py)
-  6 fix            Haiku 5.5 high (claude -p, claude2 $20)    inside check
+  6 fix            Beam Free max (OpenCode Go)                inside check
   7 approve        no model (Opus verdicts + suite)           gate, baseline
   8 close          Opus 5.5 high inspector, then no model     inspect, repair, close
                    repair: Opus 5.5 high applies the inspector's driver fixes in a temporary worktree of main;
@@ -42,8 +42,8 @@ TRACKS = {
           "design": "restaurant", "progress": "docs/plan/progress-restaurant.md"},
 }
 SPEC_MODEL = "opencode-go/beam-free#max"
-PLAN_MODEL, PLAN_EFFORT = "sonnet", "medium"     # claude2 ($20)
-BUILD_WORKER = "sonnet2high"                     # sprint_runner WORKERS: Sonnet 5.5 high, claude2 (2026-11-10; was Haiku, Luna)
+PLAN_MODEL = "opencode-go/deepseek-v4.1-flash#high"  # OpenCode (2026-11-10; was Sonnet 5.5 medium on claude2)
+BUILD_WORKER = "beam"                            # sprint_runner WORKERS: Beam Free max, OpenCode (2026-11-10; was Sonnet, Haiku, Luna)
 MAX_SCREENS = 3  # plan size: at most 3 layouts per sprint; preflight asks for a split before any model call (B12c)
 INSPECT_MODEL, INSPECT_EFFORT = "opus", "high"   # claude ($200)
 SPEC_MIN, PLAN_MIN, INSPECT_MIN, REPAIR_MIN = 20, 30, 15, 25
@@ -354,12 +354,11 @@ def plan(sprint_id, screens):
             record(sprint_id, "plan", "draft reused")
             missing_icons(sprint_id, out)
             return f"plan: draft reused ({len(tasks)} tasks)"
-    sr = runner()
-    d, timed_out = claude_call(sprint_id, "plan", plan_prompt(sprint_id, screens, t, out.as_posix()), t["folder"],
-                               PLAN_MODEL, PLAN_EFFORT, ["Read", "Glob", "Grep", "Write"], sr.ACCOUNT2,
-                               rundir(sprint_id) / "plan.log", PLAN_MIN)
+    # DeepSeek V4.1 Flash high in OpenCode (user decision 2026-11-10: spare the claude2 $20 plan; was Sonnet medium)
+    d, timed_out = opencode_call(sprint_id, "plan", PLAN_MODEL, plan_prompt(sprint_id, screens, t, out.as_posix()),
+                                 t["folder"], rundir(sprint_id) / "plan.log", PLAN_MIN)
     if not out.exists() or out.stat().st_size < 500:
-        raise Stop(f"plan: no plan written ({'timed out' if timed_out else d.get('result', '')[:200]})")
+        raise Stop(f"plan: no plan written ({'timed out' if timed_out else (d.get('report') or '')[:200]})")
     tasks = plan_problems(out, t["app"], screens)
     missing_icons(sprint_id, out)
     return f"plan: {len(tasks)} tasks"
@@ -470,7 +469,7 @@ def acceptance_criteria(text):
     return m.group(1).strip() if m else ""
 
 
-# ---------------------------------------------------------------- step 4: build (Sonnet 5.5, runner)
+# ---------------------------------------------------------------- step 4: build (Beam Free, runner)
 def sprint_branch(sprint_id):
     t = track_of(sprint_id)
     found = git(t["folder"], "branch", "--list", f"sprint/{sprint_id}-*").stdout.split()
@@ -506,7 +505,7 @@ def build(sprint_id, run=True):
             f"- **Mode:** /autopixel (models: see SKILL.md; per-call log `review/{sprint_id}/models.txt`)\n\n"
             f"## 1. Plan (Orchestrator)\n{plan_text.split(chr(10), 1)[1].strip()}\n\n"
             f"## 2. Handoff (Orchestrator)\nOne brief per task in `review/{sprint_id}/build/T<n>.md` (task, ACs, design "
-            "specs, worker lessons), run by `tools/sprint_runner.py` with the Sonnet 5.5 worker.\n\n"
+            "specs, worker lessons), run by `tools/sprint_runner.py` with the Beam Free worker.\n\n"
             "## 3. Report (Worker)\n_Filled at close from the runner summary._\n\n"
             "## 4. Review (Reviewer / Tester)\n_Filled at close from the visual review._\n\n"
             "## 5. Closure (Orchestrator)\n_Filled at close._\n", encoding="utf-8")
@@ -577,7 +576,13 @@ def build(sprint_id, run=True):
     revert_generated(t)
     if res.returncode:
         raise Stop(f"build stopped (runner exit {res.returncode}); read {out / (sprint_id + '-runner.md')}")
-    failed = after_build_failures(out / f"{sprint_id}-runner.md")
+    flags = report_flags(out / f"{sprint_id}-runner.md")
+    if flags:  # B12c-1: T1 wrote "The Plan's AC needs correcting" and no step saw it; a FLAG never stops the run
+        with (out / f"{sprint_id}-runner.md").open("a", encoding="utf-8") as f:
+            f.write("".join(f"- FLAG: {k}: {s}\n" for k, s in flags))
+        for k, _ in flags:
+            record(sprint_id, "build", f"flag {k}")
+    failed =after_build_failures(out / f"{sprint_id}-runner.md")
     if failed:  # B12b-1: the runner said DONE while the cart tests failed on a duplicate golden
         raise Stop(f"build: after-build check failed: {failed[0]}")
     missing = ac_coverage(folder, tasks)
@@ -595,6 +600,20 @@ def after_build_failures(runner_md):
     section = re.split(r"^## After-build checks\s*$", text, maxsplit=1, flags=re.M)[1:]
     section = re.split(r"^## ", section[0], maxsplit=1, flags=re.M)[0] if section else ""
     return [m.group(1) for m in re.finditer(r"^- FAIL:\s*`([^`]+)`", section, re.M)]
+
+
+def report_flags(runner_md):
+    """(task, sentences) for each `### T<n>` worker report that says a Plan AC is wrong or could not be met."""
+    text = runner_md.read_text(encoding="utf-8") if runner_md.exists() else ""
+    reports = re.split(r"^## Worker reports\s*$", text, maxsplit=1, flags=re.M)[1:]
+    reports = re.split(r"^## ", reports[0], maxsplit=1, flags=re.M)[0] if reports else ""
+    flags = []
+    for m in re.finditer(r"^### (T\d+)\s*\n(.*?)(?=^### |\Z)", reports, re.M | re.S):
+        hits = [s.strip(" -*") for s in re.split(r"(?<=[.!?])\s+|\n", m.group(2))
+                if re.search(r"could not be met|needs correcting|\bAC\b.*\b(wrong|incorrect)\b", s, re.I)]
+        if hits:
+            flags.append((m.group(1), " ".join(hits)[:500]))
+    return flags
 
 
 # ---------------------------------------------------------------- step 5-6: check and fix (pixel_review.py)
@@ -625,6 +644,7 @@ def check(sprint_id, recheck=False):
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
     (rundir(sprint_id) / "shots-stdout.txt").write_text(shots.stdout + shots.stderr, encoding="utf-8")
     extra = ["--recheck"] if recheck else []  # no fixer; keeps the earlier round files (B12b-1)
+    started = datetime.now().timestamp()
     res = stream(sprint_id, "check", [sys.executable, "tools/pixel_review.py", sprint_id, *files, *extra], folder,
                  CHECK_LINES)
     (rundir(sprint_id) / f"{'recheck' if recheck else 'check'}-stdout.txt").write_text(
@@ -633,9 +653,29 @@ def check(sprint_id, recheck=False):
     for line in res.stdout.splitlines():
         if line.startswith(("round ", "recheck: ")):
             record(sprint_id, "check", line)
+    for step, text in review_model_calls(rundir(sprint_id), started):
+        record(sprint_id, step, text)
     if res.returncode not in (0, 2):
         raise Stop(f"pixel_review failed (exit {res.returncode}); see review/{sprint_id}/check-stdout.txt")
     return "check: all screens PASS" if res.returncode == 0 else "check: some screens still FAIL"
+
+
+def review_model_calls(d, since=0.0):
+    """(step, text) per reviewer / fixer call of this check, from the `[reviewer <model>...]` and
+    `[fixer <screen> <label> <model>: ...]` reply trailers pixel_review.py writes (B12c-1: models.txt had neither)."""
+    rounds, fixes = [], []
+    for p in d.glob("*-review-r*.txt"):
+        m = re.fullmatch(r"(.+)-review-r(\d+)\.txt", p.name)
+        found = re.findall(r"^\[reviewer (\S+)(?: \([^)]*\))?: ", p.read_text(encoding="utf-8"), re.M)
+        if m and found and p.stat().st_mtime >= since:
+            rounds.append((int(m.group(2)), m.group(1), found[-1]))
+    for p in sorted(d.glob("*-fix.txt")):
+        found = re.findall(r"^\[fixer (\S+) (.+?) (\S+): ", p.read_text(encoding="utf-8"), re.M)
+        if found and p.stat().st_mtime >= since:
+            fixes.append(("fix", f"{found[-1][0]} {found[-1][1]} -> {found[-1][2]}"))
+    lines = [("check", f"round {n} reviewer {s} -> {m}") for n, s, m in sorted(rounds)]
+    first = sum(1 for n, _, _ in rounds if n == 0)  # the fix round runs between round 0 and round 1
+    return lines[:first] + fixes + lines[first:]
 
 
 # ---------------------------------------------------------------- step 7: gate
@@ -874,14 +914,15 @@ def close(sprint_id):
         text = sf.read_text(encoding="utf-8")
         report = re.split(r"^## Worker reports", runner_text, maxsplit=1, flags=re.M)[0].strip()
         text = re.sub(r"(## 3\. Report \(Worker\)\n).*?(?=^## 4\.)", lambda m: m.group(1) + report + "\n\n", text, flags=re.S | re.M)
-        review = review_text.split("Main Claude account", 1)[0].strip()
+        review = re.split(r"^(?:Main Claude account|Model use:)", review_text, maxsplit=1, flags=re.M)[0].strip()
         if base:
             review += f"\n\nSuite: failures also fail on the base commit (pre-existing):\n```\n{base}\n```"
         text = re.sub(r"(## 4\. Review \(Reviewer / Tester\)\n).*?(?=^## 5\.)", lambda m: m.group(1) + review + "\n\n", text, flags=re.S | re.M)
         closure = (f"- Approved by the gate (Opus verdicts, {date.today().isoformat()}); merged into `{t['branch']}` "
                    f"(no push).\n- Driver {driver[0]}/10: {driver[1]}\n- Builder {builder[0]}/10: {builder[1]}\n"
                    f"- Driver repair (Opus): {repaired} (`review/{sprint_id}/driver-fix.md`).\n"
-                   f"- Inspector report: `review/{sprint_id}/inspect.md`; models: `review/{sprint_id}/models.txt`.\n")
+                   f"- Inspector report: `review/{sprint_id}/inspect.md`; models: `review/{sprint_id}/models.txt`.\n"
+                   + "".join(f"{x}\n" for x in re.findall(r"^- FLAG: .*$", runner_text, re.M)))
         text = re.sub(r"(## 5\. Closure \(Orchestrator\)\n).*\Z", lambda m: m.group(1) + closure, text, flags=re.S)
         text = text.replace("- **Status:** In progress", "- **Status:** Closed")
         sf.write_text(text, encoding="utf-8")
@@ -889,7 +930,7 @@ def close(sprint_id):
     ptext = progress.read_text(encoding="utf-8")
     row = next(r for r in progress_rows(t) if r["id"] == sprint_id)
     link = f"[{sprint_id}](../sprints/{sf.name})" if sf else sprint_id
-    new_row = f"| {link} | {row['title']} | {row['screens']} | Sonnet 5.5 high claude2 (autopixel) | Closed |"
+    new_row = f"| {link} | {row['title']} | {row['screens']} | Beam Free max (autopixel) | Closed |"
     progress.write_text(ptext.replace(row["line"], new_row), encoding="utf-8")
     ratings = folder / "docs" / "sprints" / "autopixel-ratings.md"
     if not ratings.exists():
@@ -912,12 +953,12 @@ def close(sprint_id):
 
 # ---------------------------------------------------------------- run: all steps
 STEP_MODELS = {  # shown on each progress line, like /autosprint
-    "sync": "no model", "spec": "Beam Free max (OpenCode)", "plan": "Sonnet 5.5 medium (claude2)",
-    "build": "Sonnet 5.5 high (claude2)",
-    "check": "Opus 5.5 high review (claude) + Haiku 5.5 high fix (claude2)",
+    "sync": "no model", "spec": "Beam Free max (OpenCode)", "plan": "DeepSeek V4.1 Flash high (OpenCode)",
+    "build": "Beam Free max (OpenCode)",
+    "check": "Opus 5.5 high review (claude) + Beam Free max fix (OpenCode)",
     "baseline": "no model", "inspect": "Opus 5.5 high (claude)", "repair": "Opus 5.5 high (claude)",
     "close": "no model",
-    "draft": "Beam Free max specs + Sonnet 5.5 medium plan (claude2)",
+    "draft": "Beam Free max specs + DeepSeek V4.1 Flash high plan (OpenCode)",
 }
 
 

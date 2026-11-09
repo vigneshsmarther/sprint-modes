@@ -9,17 +9,17 @@ the sprint merges into the track branch (never `main`, never pushed).
 |---|---|---|---|
 | 1 | Find, sync, preflight | No model (driver) | — |
 | 2 | Spec, one per screen | Beam Free max (`opencode-go/beam-free#max`, agent `cc-worker`) | OpenCode Go |
-| 3 | Plan (1 to 3 tasks, golden task last; reuses a valid draft) | Sonnet 5.5 medium (`claude -p`) | claude2 ($20) |
-| 4 | Build, one session per task | Sonnet 5.5 high (runner worker `sonnet2high`) | claude2 ($20) |
-| 5 | Next draft (background, during build and check) | Beam Free max specs + Sonnet 5.5 medium plan | OpenCode Go / claude2 |
+| 3 | Plan (1 to 3 tasks, golden task last; reuses a valid draft) | DeepSeek V4.1 Flash high (`opencode-go/deepseek-v4.1-flash#high`) | OpenCode Go |
+| 4 | Build, one session per task | Beam Free max (runner worker `beam`) | OpenCode Go |
+| 5 | Next draft (background, during build and check) | Beam Free max specs + DeepSeek V4.1 Flash high plan | OpenCode Go |
 | 6 | Check: screen diffs and findings | Opus 5.5 high (`tools/pixel_review.py`) | claude ($200) |
-| 7 | Fix: failed screens, one round | Haiku 5.5 high (`claude -p`, in `pixel_review.py`, `FIX_MODEL = claude2:haiku#high`) | claude2 ($20) |
+| 7 | Fix: failed screens, one round | Beam Free max (`cc-worker`, in `pixel_review.py`) | OpenCode Go |
 | 8 | Gate (+ baseline) | Opus verdicts, no new call | — |
 | 9 | Inspect: rate steps, builder and driver; add lessons | Opus 5.5 high | claude ($200) |
 | 10 | Repair the driver | Opus 5.5 high | claude ($200) |
 | 11 | Close + merge into the track branch | No model (driver) | — |
 
-Model history: Muse Spark 1.3 Contributor xhigh build + DeepSeek V4.1 Flash high fix (B12a-2: builder 8/10) -> GPT 6 Luna high both (B12b-1: builder 4/10, fixer 2/10) -> Haiku 5.5 high on claude2 both (B12b-2/3: builder 8/10, 6/10) -> Sonnet 5.5 high builder (Haiku stays the fixer), from 2026-11-10.
+Model history: Muse Spark 1.3 Contributor xhigh build + DeepSeek V4.1 Flash high fix (B12a-2: builder 8/10) -> GPT 6 Luna high both (B12b-1: builder 4/10, fixer 2/10) -> Haiku 5.5 high on claude2 both (B12b-2/3: builder 8/10, 6/10) -> Sonnet 5.5 high builder (Haiku stays the fixer), from 2026-11-10. -> to spare the claude2 $20 plan: DeepSeek V4.1 Flash high plan, Beam Free max build and fix (OpenCode), from 2026-11-10 (B12c-2).
 
 ## Run (PowerShell, from the main repo folder)
 ```powershell
