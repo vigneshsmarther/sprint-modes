@@ -29,8 +29,10 @@ New laptop or new project: [guides\setup.md](guides/setup.md).
 
 ## Keep it up to date
 ```powershell
-powershell -ExecutionPolicy Bypass -File D:\sprint-modes\refresh.ps1
+powershell -ExecutionPolicy Bypass -File D:\sprint-modes\refresh.ps1          # copy only
+powershell -ExecutionPolicy Bypass -File D:\sprint-modes\refresh.ps1 -Push    # copy, commit and push to GitHub
 ```
+GitHub (private): https://github.com/vigneshsmarther/sprint-modes
 Then check the model tables in the two guides against `kit\.claude\skills\*\SKILL.md` (the SKILL files are always the newest truth).
 
 ## Sharing

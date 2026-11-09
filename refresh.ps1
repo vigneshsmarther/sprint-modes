@@ -4,7 +4,8 @@
 param(
     [string]$Repo = "D:\tablebooking",
     [string]$Track = "D:\tablebooking-customer",
-    [string]$OpenCodeAgents = "$env:USERPROFILE\.config\opencode\agents"
+    [string]$OpenCodeAgents = "$env:USERPROFILE\.config\opencode\agents",
+    [switch]$Push
 )
 $ErrorActionPreference = "Stop"
 $Kit = Join-Path $PSScriptRoot "kit"
@@ -55,3 +56,12 @@ foreach ($a in @("cc-worker.md", "cc-drafter.md", "cc-reviewer.md")) {
 $commit = (git -C $Repo log -1 --format="%h %ad" --date=short)
 Set-Content -Encoding utf8 (Join-Path $PSScriptRoot "kit\VERSION.txt") "Copied from $Repo at commit $commit on $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
 Write-Host "kit refreshed from $Repo ($commit)"
+if ($Push) {  # commit and push to the private GitHub repo (vigneshsmarther/sprint-modes)
+    git -C $PSScriptRoot add README.md guides refresh.ps1 kit
+    git -C $PSScriptRoot diff --cached --quiet
+    if ($LASTEXITCODE -ne 0) {
+        git -C $PSScriptRoot commit -q -m "kit: refresh from $commit"
+        git -C $PSScriptRoot push -q
+        Write-Host "pushed to GitHub"
+    } else { Write-Host "no changes to push" }
+}
