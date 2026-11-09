@@ -1,0 +1,57 @@
+# Copies the latest /autosprint and /autopixel files from the project into this kit.
+# Run after a mode changes:  powershell -ExecutionPolicy Bypass -File D:\sprint-modes\refresh.ps1
+# It only overwrites files under kit\ ; the README files you read are not touched.
+param(
+    [string]$Repo = "D:\tablebooking",
+    [string]$Track = "D:\tablebooking-customer",
+    [string]$OpenCodeAgents = "$env:USERPROFILE\.config\opencode\agents"
+)
+$ErrorActionPreference = "Stop"
+$Kit = Join-Path $PSScriptRoot "kit"
+
+$files = @(
+    # drivers and their helpers (both modes)
+    "tools\sprint_runner.py", "tools\test_sprint_runner.py", "tools\quiet_test.py", "tools\plan_index.py",
+    # /autosprint (Track A): subclasses ultrasprint
+    "tools\autosprint.py", "tools\test_autosprint.py", "tools\ultrasprint.py", "tools\test_ultrasprint.py",
+    "tools\ultrawatch.py", "tools\ultrapixel.py", "tools\ds_draft.py", "tools\draft_lint.py", "tools\test_draft_lint.py",
+    # /autopixel (Track B / C)
+    "tools\autopixel.py", "tools\test_autopixel.py", "tools\pixel_review.py", "tools\review_shots.py",
+    "tools\visual_diff.py", "tools\fix_finish.py", "tools\export_design_png.py",
+    # skills
+    ".claude\skills\autosprint\SKILL.md", ".claude\skills\ultrasprint\SKILL.md", ".claude\skills\autopixel\SKILL.md",
+    ".claude\skills\run-pixel-sprint\SKILL.md",
+    # Claude Code agents the drivers start
+    ".claude\agents\draft-checker.md", ".claude\agents\drafter.md", ".claude\agents\reviewer.md",
+    ".claude\agents\tester.md", ".claude\agents\design-reader.md",
+    # sprint rules, ratings and the research paper
+    "docs\sprints\README.md", "docs\sprints\autosprint-ratings.md",
+    "docs\research\autosprint-mode.md", "docs\research\autosprint-mode.pdf"
+)
+foreach ($f in $files) {
+    $src = Join-Path $Repo $f
+    if (-not (Test-Path $src)) { Write-Warning "missing: $src"; continue }
+    $dst = Join-Path $Kit $f
+    New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+    Copy-Item $src $dst -Force
+}
+# Track B keeps the autopixel ratings and the app lessons (the inspector edits them there)
+foreach ($f in @("docs\sprints\autopixel-ratings.md", "docs\sprints\app-worker-lessons.md", "docs\sprints\app-visual-lessons.md")) {
+    $src = Join-Path $Track $f
+    if (Test-Path $src) {
+        $dst = Join-Path $Kit ("track-docs\" + (Split-Path $f -Leaf))
+        New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+        Copy-Item $src $dst -Force
+    }
+}
+# OpenCode agents (they live in the user folder, not in the repo)
+foreach ($a in @("cc-worker.md", "cc-drafter.md", "cc-reviewer.md")) {
+    $src = Join-Path $OpenCodeAgents $a
+    if (Test-Path $src) {
+        New-Item -ItemType Directory -Force (Join-Path $Kit "opencode-agents") | Out-Null
+        Copy-Item $src (Join-Path $Kit "opencode-agents\$a") -Force
+    } else { Write-Warning "missing: $src" }
+}
+$commit = (git -C $Repo log -1 --format="%h %ad" --date=short)
+Set-Content -Encoding utf8 (Join-Path $PSScriptRoot "kit\VERSION.txt") "Copied from $Repo at commit $commit on $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
+Write-Host "kit refreshed from $Repo ($commit)"
